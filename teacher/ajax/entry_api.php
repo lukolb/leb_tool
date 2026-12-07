@@ -3619,7 +3619,8 @@ if ($action === 'delegations_save') {
     ]);
   }
 
-  if ($action === 'apply_lock_value_to_class') {
+  if (in_array($action, ['apply_lock_value_to_class', 'clear_lock_value_from_class'], true)) {
+    $clearLock = $action === 'clear_lock_value_from_class';
     $classId = (int)($data['class_id'] ?? 0);
     $fieldId = (int)($data['template_field_id'] ?? 0);
     $optionItemId = (int)($data['option_item_id'] ?? 0);
@@ -3693,6 +3694,15 @@ if ($action === 'delegations_save') {
     if ($valueText === '') throw new RuntimeException('Der Sperrwert ist leer.');
     $valueJson = json_encode(['option_item_id' => $optionItemId], JSON_UNESCAPED_UNICODE);
 
+    if ($clearLock) {
+      $clear = $pdo->prepare(
+        "UPDATE field_values
+         SET value_text=NULL, value_json=NULL, updated_by_user_id=?, updated_at=NOW()
+         WHERE report_instance_id=? AND template_field_id=? AND source='teacher'
+           AND value_text <=> ? AND value_json <=> ?"
+      );
+    }
+
     $appliedReportIds = [];
     $changedReportIds = [];
     $skippedFinal = 0;
@@ -3746,7 +3756,6 @@ if ($action === 'delegations_save') {
           $skippedFinal++;
           continue;
         }
-        $appliedReportIds[] = $reportId;
 
         $current = $existingValues[(string)$reportId][$fieldId] ?? null;
         $currentOptionId = 0;
@@ -3754,6 +3763,20 @@ if ($action === 'delegations_save') {
           $currentJson = json_decode((string)$current['json'], true);
           if (is_array($currentJson)) $currentOptionId = (int)($currentJson['option_item_id'] ?? 0);
         }
+        if ($clearLock) {
+          $matches = $currentOptionId > 0
+            ? $currentOptionId === $optionItemId
+            : trim((string)($current['text'] ?? '')) === $valueText;
+          if (!$matches) continue;
+          $clear->execute([$userId, $reportId, $fieldId, $current['text'], $current['json']]);
+          if ($clear->rowCount() === 0) continue;
+          record_field_value_history($pdo, $reportId, $fieldId, null, null, 'teacher', $userId, null);
+          $appliedReportIds[] = $reportId;
+          $changedReportIds[] = $reportId;
+          continue;
+        }
+
+        $appliedReportIds[] = $reportId;
         $isUnchanged = $currentOptionId === $optionItemId
           && trim((string)($current['text'] ?? '')) === $valueText;
         if ($isUnchanged) continue;
@@ -3773,7 +3796,7 @@ if ($action === 'delegations_save') {
       throw $e2;
     }
 
-    audit('teacher_class_lock_value_apply', $userId, [
+    audit($clearLock ? 'teacher_class_lock_value_clear' : 'teacher_class_lock_value_apply', $userId, [
       'class_id' => $classId,
       'template_field_id' => $fieldId,
       'option_item_id' => $optionItemId,
@@ -3784,7 +3807,7 @@ if ($action === 'delegations_save') {
     ]);
     json_out([
       'ok' => true,
-      'value_text' => $valueText,
+      'value_text' => $clearLock ? null : $valueText,
       'applied_report_ids' => $appliedReportIds,
       'changed_report_ids' => $changedReportIds,
       'applied_count' => count($appliedReportIds),

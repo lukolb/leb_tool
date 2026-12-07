@@ -323,7 +323,7 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
   </div>
   <div class="card">
     <div class="row-actions" style="float: right;">
-      <a class="btn secondary" href="<?=h(url('teacher/entry.php?class_id=' . (int)$classId . ($delegatedMode ? '&delegated=1' : '')))?>"><?=h(t('teacher.pdf_entry.back_to_entry'))?></a>
+      <a class="btn secondary" id="backToEntry" href="<?=h(url('teacher/entry.php?class_id=' . (int)$classId . ($delegatedMode ? '&delegated=1' : '')))?>"><?=h(t('teacher.pdf_entry.back_to_entry'))?></a>
     </div>
     <h1 style="margin-bottom:4px;"><?=h(t('teacher.entry.heading_fill'))?></h1>
     <div class="muted">
@@ -388,6 +388,9 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
     'student_value_aria' => t('teacher.pdf_entry.student_value_aria'),
     'save_success' => t('teacher.pdf_entry.save_success'),
     'save_failed' => t('teacher.pdf_entry.save_failed'),
+    'bulk_lock_confirm' => t('teacher.entry.bulk_lock_confirm'),
+    'bulk_lock_applied' => t('teacher.entry.bulk_lock_applied'),
+    'bulk_lock_applied_with_final' => t('teacher.entry.bulk_lock_applied_with_final'),
     'ready' => t('teacher.pdf_entry.ready'),
     'load_failed' => t('teacher.pdf_entry.load_failed'),
   ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)?>;
@@ -419,6 +422,7 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
   let renderToken = 0;
   const saveTimers = new Map();
   const pendingSaves = new Map();
+  const saveChains = new Map();
   let activeSaves = 0;
   let renderTimer = null;
   let lastSnippetTarget = null;
@@ -537,12 +541,12 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
     savePill.style.display = active ? '' : 'none';
   }
 
-  function goToStudent(nextId){
+  async function goToStudent(nextId){
     if (!nextId) return;
     const url = new URL(window.location.href);
     url.searchParams.set('student_id', String(nextId));
     url.searchParams.set('class_id', String(classId));
-    window.location.href = url.toString();
+    await navigateAfterSaving(url.toString());
   }
 
   function updateStudentNav(){
@@ -1224,15 +1228,45 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
     if (!canEditPdfField(field)) return;
     const isChildOnly = Number(field.child_only || 0) === 1;
     const target = isChildOnly ? (state.values_child = state.values_child || {}) : (state.values = state.values || {});
-    target[field.id] = value;
+    const currentValue = String(target[field.id] ?? '');
+    const previousValue = (field.options || []).some(option => String(option.value ?? '') === currentValue)
+      ? currentValue
+      : resolveOptionValue(field, currentValue);
     const key = saveKeyForField(field);
-    pendingSaves.set(key, { field, value });
+    let bulkAction = pendingSaves.get(key)?.bulkAction;
+    if (!isChildOnly && field.scope !== 'class' && previousValue !== value) {
+      const findLock = selected => (field.options || []).find(option =>
+        Number(option.lock_child) === 1 && Number(option.option_item_id) > 0
+          && String(option.value ?? '') === selected
+      );
+      const nextLock = findLock(value);
+      const lock = nextLock || findLock(previousValue);
+      bulkAction = null;
+      if (lock) {
+        const label = String(lock.label_resolved || lock.label || lock.value || '');
+        const clear = !nextLock;
+        const confirmed = window.confirm(clear
+          ? (UI_LANG === 'en'
+            ? `Remove “${label}” from the same field for the rest of the class?`
+            : `„${label}“ auch bei den übrigen Kindern aus demselben Feld entfernen?`)
+          : tfmtPdf('bulk_lock_confirm', { value: label, student: state.student.name }));
+        if (confirmed) {
+          bulkAction = {
+            action: clear ? 'clear_lock_value_from_class' : 'apply_lock_value_to_class',
+            optionId: Number(lock.option_item_id)
+          };
+        }
+      }
+    }
+    target[field.id] = value;
+    pendingSaves.set(key, { field, value, bulkAction });
     updateSavingIndicator();
     if (saveTimers.has(key)) {
       clearTimeout(saveTimers.get(key));
       saveTimers.delete(key);
     }
-    saveTimers.set(key, setTimeout(() => flushSave(key), 250));
+    if (bulkAction) flushSave(key);
+    else saveTimers.set(key, setTimeout(() => flushSave(key), 250));
   }
 
   function flushSave(key, options = {}){
@@ -1244,17 +1278,24 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
       saveTimers.delete(key);
     }
     if (!item) return;
-    saveField(item.field, item.value, options);
+    const previous = saveChains.get(key);
+    const chain = previous
+      ? previous.then(() => saveField(item, options))
+      : saveField(item, options);
+    saveChains.set(key, chain);
+    void chain.finally(() => {
+      if (saveChains.get(key) === chain) saveChains.delete(key);
+    });
   }
 
-  async function saveField(field, value, options = {}){
+  async function saveField({ field, value, bulkAction }, options = {}){
     activeSaves += 1;
     updateSavingIndicator();
     try {
       if (!state) return;
       if (!canEditPdfField(field)) {
         showSaveStatus(tPdf('save_failed'), true);
-        return;
+        return false;
       }
       if (Number(field.child_only || 0) === 1) {
         const res = await api('child_value_update', {
@@ -1282,9 +1323,21 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
           value_text: value
         }, options);
       }
-      showSaveStatus(tPdf('save_success'));
+      if (bulkAction) {
+        const result = await api(bulkAction.action, {
+          class_id: classId,
+          template_field_id: field.id,
+          option_item_id: bulkAction.optionId,
+          source_report_instance_id: state.student.report_instance_id,
+        }, options);
+        const key = result.skipped_final > 0 ? 'bulk_lock_applied_with_final' : 'bulk_lock_applied';
+        showSaveStatus(tfmtPdf(key, { count: result.applied_count, final: result.skipped_final }));
+      } else {
+        showSaveStatus(tPdf('save_success'));
+      }
     } catch (e) {
       showSaveStatus(e?.message || tPdf('save_failed'), true);
+      return false;
     } finally {
       activeSaves = Math.max(0, activeSaves - 1);
       updateSavingIndicator();
@@ -1335,6 +1388,22 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
     const keys = Array.from(pendingSaves.keys());
     keys.forEach((key) => flushSave(key, options));
   }
+
+  async function navigateAfterSaving(url){
+    flushPendingSaves();
+    while (saveChains.size) {
+      const results = await Promise.all(saveChains.values());
+      if (results.includes(false)) return;
+      flushPendingSaves();
+    }
+    window.location.href = url;
+  }
+
+  document.getElementById('backToEntry').addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void navigateAfterSaving(event.currentTarget.href);
+  });
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {

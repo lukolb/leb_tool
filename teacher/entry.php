@@ -4720,23 +4720,34 @@ render_teacher_header($pageTitle);
     updateActiveStudentBadge();
   }
 
-  function offerLockValueForClass(field, sourceReportId, selectedValue){
+  function offerLockValueForClass(field, sourceReportId, selectedValue, previousValue){
     if (CHILD_MODE || !field || isClassFieldId(Number(field.id || 0))) return;
-    const lockOption = lockOptionForValue(field, selectedValue);
+    if (selectedValue === previousValue) return;
+    const nextLock = lockOptionForValue(field, selectedValue);
+    const clearLock = !nextLock;
+    const lockOption = nextLock || lockOptionForValue(field, previousValue);
     if (!lockOption) return;
 
     const sourceStudent = findStudentByReportId(sourceReportId);
     if (!sourceStudent) return;
     const valueLabel = String(lockOption.label_resolved || lockOption.label || lockOption.value || '').trim();
-    const confirmed = window.confirm(tfmtEntry('bulk_lock_confirm', {
+    const confirmed = window.confirm(clearLock
+      ? (UI_LANG === 'en'
+        ? `Remove “${valueLabel}” from the same field for the rest of the class?`
+        : `„${valueLabel}“ auch bei den übrigen Kindern aus demselben Feld entfernen?`)
+      : tfmtEntry('bulk_lock_confirm', {
       value: valueLabel,
       student: String(sourceStudent.name || ''),
     }));
-    if (!confirmed) return;
+    if (!confirmed && !clearLock) return;
 
     void withSavedChanges(async () => {
+      if (!confirmed) {
+        await loadClass(state.class_id, { preserveView: true });
+        return;
+      }
       setSaveStatus('saving', tEntry('bulk_lock_applying'));
-      const result = await api('apply_lock_value_to_class', {
+      const result = await api(clearLock ? 'clear_lock_value_from_class' : 'apply_lock_value_to_class', {
         class_id: state.class_id,
         template_field_id: Number(field.id || 0),
         option_item_id: Number(lockOption.option_item_id || 0),
@@ -4744,7 +4755,11 @@ render_teacher_header($pageTitle);
       });
       const appliedCount = Number(result?.applied_count || 0);
       const skippedFinal = Number(result?.skipped_final || 0);
-      applyClassLockValueLocally(field, sourceReportId, lockOption, result);
+      if (clearLock) {
+        await loadClass(state.class_id, { preserveView: true });
+      } else {
+        applyClassLockValueLocally(field, sourceReportId, lockOption, result);
+      }
       const successText = skippedFinal > 0
         ? tfmtEntry('bulk_lock_applied_with_final', { count: appliedCount, final: skippedFinal })
         : tfmtEntry('bulk_lock_applied', { count: appliedCount });
@@ -4803,7 +4818,7 @@ render_teacher_header($pageTitle);
           inp.dataset.actual = merged;
           if (f) inp.value = teacherDisplay(f, merged);
           syncMissingClass(inp, merged);
-          if (previousValue !== merged) offerLockValueForClass(f, reportId, merged);
+          offerLockValueForClass(f, reportId, merged, previousValue);
         };
 
         inp.addEventListener('change', commit);
@@ -4901,16 +4916,18 @@ render_teacher_header($pageTitle);
 
       const val = String(card.getAttribute('data-value') || '');
       const select = () => {
+        const previousValue = teacherVal(reportId, fieldId);
         if (card.classList.contains('selected')) {
           const merged = saveMerged('');
           updateOptionCardGroup(wrap, null);
           syncMissingClass(card, merged);
+          offerLockValueForClass(f, reportId, merged, previousValue);
           return;
         }
         const merged = saveMerged(val);
         updateOptionCardGroup(wrap, val);
         syncMissingClass(card, merged);
-        offerLockValueForClass(f, reportId, merged);
+        offerLockValueForClass(f, reportId, merged, previousValue);
       };
 
       card.addEventListener('click', select);
@@ -5092,6 +5109,7 @@ render_teacher_header($pageTitle);
       const val = String(card.getAttribute('data-value') || '');
 
       const select = () => {
+        const previousValue = teacherVal(reportId, fieldId);
         if (card.classList.contains('selected')) {
           scheduleChildSave(reportId, fieldId, '', labelText);
           updateOptionCardGroup(wrap, null);
@@ -7003,10 +7021,11 @@ render_teacher_header($pageTitle);
       state.delegations = j.delegations || [];
       state.period_label = j.period_label || <?=json_encode($classPeriodLabel)?>;
 
-      // reset group selects (delegation badges etc.)
-      groupSelect.innerHTML = '';
-      gradeGroupSelect.innerHTML = '';
-      if (studentGroupSelect) studentGroupSelect.innerHTML = '';
+      if (!options.preserveView) {
+        groupSelect.innerHTML = '';
+        gradeGroupSelect.innerHTML = '';
+        if (studentGroupSelect) studentGroupSelect.innerHTML = '';
+      }
       state.students = j.students;
       state.values_teacher = j.values_teacher || {};
       state.values_teacher_own = j.values_teacher_own || {};
@@ -7061,18 +7080,20 @@ render_teacher_header($pageTitle);
       refreshSnippetCategoryList();
       updateSnippetSelectionUI();
 
-      applyStoredView();
-      ui.activeStudentIndex = 0;
-      groupSelect.innerHTML = '';
-      gradeGroupSelect.innerHTML = '';
-      if (studentGroupSelect) studentGroupSelect.innerHTML = '';
-      gradeSearch.value = '';
-      itemSearch.value = '';
-      studentSearch.value = '';
-      ui.studentFilter = '';
-      ui.studentGroupKey = 'ALL';
-      ui.itemFilter = '';
-      ui.gradeFilter = '';
+      if (!options.preserveView) {
+        applyStoredView();
+        ui.activeStudentIndex = 0;
+        groupSelect.innerHTML = '';
+        gradeGroupSelect.innerHTML = '';
+        if (studentGroupSelect) studentGroupSelect.innerHTML = '';
+        gradeSearch.value = '';
+        itemSearch.value = '';
+        studentSearch.value = '';
+        ui.studentFilter = '';
+        ui.studentGroupKey = 'ALL';
+        ui.itemFilter = '';
+        ui.gradeFilter = '';
+      }
 
       elApp.style.display = 'block';
       render();
