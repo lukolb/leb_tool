@@ -1812,7 +1812,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const fullHeight = menu.offsetHeight;
     const spaceBelow = Math.max(0, viewportHeight - rect.bottom - gap - margin);
     const spaceAbove = Math.max(0, rect.top - gap - margin);
-    const openUpward = fullHeight > spaceBelow && spaceAbove > spaceBelow;
+    const openUpward = fullHeight > spaceBelow;
+    menu.dataset.placement = openUpward ? 'top' : 'bottom';
     menu.style.maxHeight = `${openUpward ? spaceAbove : spaceBelow}px`;
 
     const left = Math.max(margin, Math.min(rect.right - menu.offsetWidth, viewportWidth - margin - menu.offsetWidth));
