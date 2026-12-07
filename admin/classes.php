@@ -1780,6 +1780,7 @@ document.addEventListener('DOMContentLoaded', function () {
 document.addEventListener('DOMContentLoaded', function () {
   const menu = document.getElementById('rowActionMenu');
   if (!menu) return;
+  document.body.appendChild(menu);
 
   let currentButton = null;
 
@@ -1794,35 +1795,30 @@ document.addEventListener('DOMContentLoaded', function () {
   };
 
   const positionMenu = () => {
-    if (!currentButton) return;
-    // Set this inline as well so an older cached stylesheet cannot leave the
-    // portalled menu absolutely positioned against the document.
-    menu.style.position = 'fixed';
     const rect = currentButton.getBoundingClientRect();
     const viewportWidth = document.documentElement.clientWidth;
     const viewportHeight = document.documentElement.clientHeight;
     const margin = 8;
     const gap = 6;
 
-    menu.style.maxHeight = '';
-    menu.style.overflowY = 'auto';
-    const fullHeight = menu.scrollHeight;
+    Object.assign(menu.style, {
+      position: 'fixed',
+      boxSizing: 'border-box',
+      maxWidth: `min(90vw, ${viewportWidth - 2 * margin}px)`,
+      maxHeight: 'none',
+      overflowY: 'auto',
+    });
+
+    const fullHeight = menu.offsetHeight;
     const spaceBelow = Math.max(0, viewportHeight - rect.bottom - gap - margin);
     const spaceAbove = Math.max(0, rect.top - gap - margin);
-    const openUpward = spaceBelow < fullHeight && spaceAbove > spaceBelow;
-    const availableHeight = Math.max(80, openUpward ? spaceAbove : spaceBelow);
-    const renderedHeight = Math.min(fullHeight, availableHeight);
+    const openUpward = fullHeight > spaceBelow && spaceAbove > spaceBelow;
+    menu.style.maxHeight = `${openUpward ? spaceAbove : spaceBelow}px`;
 
-    menu.style.maxHeight = `${availableHeight}px`;
-    menu.dataset.placement = openUpward ? 'top' : 'bottom';
-
-    const maxLeft = viewportWidth - menu.offsetWidth - margin;
-    const left = Math.max(margin, Math.min(rect.right - menu.offsetWidth, maxLeft));
-    const top = openUpward
-      ? Math.max(margin, rect.top - gap - renderedHeight)
-      : Math.min(rect.bottom + gap, viewportHeight - margin - renderedHeight);
+    const left = Math.max(margin, Math.min(rect.right - menu.offsetWidth, viewportWidth - margin - menu.offsetWidth));
+    const top = openUpward ? rect.top - gap - menu.offsetHeight : rect.bottom + gap;
     menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
+    menu.style.top = `${Math.max(margin, Math.min(top, viewportHeight - margin - menu.offsetHeight))}px`;
   };
 
   const openMenu = (button, template) => {
@@ -1865,7 +1861,9 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   window.addEventListener('resize', closeMenu);
-  window.addEventListener('scroll', closeMenu, true);
+  window.addEventListener('scroll', function (event) {
+    if (!menu.contains(event.target)) closeMenu();
+  }, true);
 
   document.addEventListener('mousedown', function (e) {
     const option = e.target;

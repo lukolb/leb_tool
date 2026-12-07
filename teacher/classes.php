@@ -408,6 +408,7 @@ render_teacher_header(t('teacher.classes.title', 'Klassen'));
 document.addEventListener('DOMContentLoaded', function () {
   const menu = document.getElementById('rowActionMenu');
   if (!menu) return;
+  document.body.appendChild(menu);
 
   let currentButton = null;
 
@@ -422,14 +423,30 @@ document.addEventListener('DOMContentLoaded', function () {
   };
 
   const positionMenu = () => {
-    if (!currentButton) return;
     const rect = currentButton.getBoundingClientRect();
-    const scrollX = window.scrollX || window.pageXOffset;
-    const scrollY = window.scrollY || window.pageYOffset;
-    const maxLeft = scrollX + document.documentElement.clientWidth - menu.offsetWidth - 8;
-    const left = Math.max(scrollX + 8, Math.min(rect.right + scrollX - menu.offsetWidth, maxLeft));
+    const viewportWidth = document.documentElement.clientWidth;
+    const viewportHeight = document.documentElement.clientHeight;
+    const margin = 8;
+    const gap = 6;
+
+    Object.assign(menu.style, {
+      position: 'fixed',
+      boxSizing: 'border-box',
+      maxWidth: `min(90vw, ${viewportWidth - 2 * margin}px)`,
+      maxHeight: 'none',
+      overflowY: 'auto',
+    });
+
+    const fullHeight = menu.offsetHeight;
+    const spaceBelow = Math.max(0, viewportHeight - rect.bottom - gap - margin);
+    const spaceAbove = Math.max(0, rect.top - gap - margin);
+    const openUpward = fullHeight > spaceBelow && spaceAbove > spaceBelow;
+    menu.style.maxHeight = `${openUpward ? spaceAbove : spaceBelow}px`;
+
+    const left = Math.max(margin, Math.min(rect.right - menu.offsetWidth, viewportWidth - margin - menu.offsetWidth));
+    const top = openUpward ? rect.top - gap - menu.offsetHeight : rect.bottom + gap;
     menu.style.left = `${left}px`;
-    menu.style.top = `${rect.bottom + scrollY}px`;
+    menu.style.top = `${Math.max(margin, Math.min(top, viewportHeight - margin - menu.offsetHeight))}px`;
   };
 
   const openMenu = (button, template) => {
@@ -472,7 +489,9 @@ document.addEventListener('DOMContentLoaded', function () {
   });
 
   window.addEventListener('resize', closeMenu);
-  window.addEventListener('scroll', closeMenu, true);
+  window.addEventListener('scroll', function (event) {
+    if (!menu.contains(event.target)) closeMenu();
+  }, true);
 });
 </script>
 

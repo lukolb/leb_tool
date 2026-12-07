@@ -712,7 +712,7 @@ $ttsVoicePrefEn = trim((string)($studentCfg['tts_voice_en'] ?? ''));
   function splitWordIntoSyllables(word){
     const raw = String(word || '');
     if (!raw) return [];
-    const lower = raw.toLocaleLowerCase(currentLang === 'en' ? 'en-US' : 'de-DE');
+    const lower = raw.toLocaleLowerCase('de-DE');
     const nuclei = [];
     const vowelPattern = /[aeiouyäöü]+/gu;
     let match;
@@ -735,8 +735,12 @@ $ttsVoicePrefEn = trim((string)($studentCfg['tts_voice_en'] ?? ''));
     return parts.filter(Boolean);
   }
 
+  function useSyllableColoring(){
+    return SYLLABLE_COLORING && currentLang === 'de';
+  }
+
   function syllableTextHtml(text){
-    if (!SYLLABLE_COLORING) return esc(text);
+    if (!useSyllableColoring()) return esc(text);
     return String(text ?? '').split(/([\p{L}]+)/gu).map(part => {
       if (!/^[\p{L}]+$/u.test(part)) return esc(part);
       return splitWordIntoSyllables(part).map((syllable, index) =>
@@ -747,12 +751,12 @@ $ttsVoicePrefEn = trim((string)($studentCfg['tts_voice_en'] ?? ''));
 
   function setSyllableText(element, text){
     if (!element) return;
-    if (SYLLABLE_COLORING) element.innerHTML = syllableTextHtml(text);
+    if (useSyllableColoring()) element.innerHTML = syllableTextHtml(text);
     else element.textContent = String(text ?? '');
   }
 
   function applySyllableColoring(root){
-    if (!SYLLABLE_COLORING || !root) return;
+    if (!useSyllableColoring() || !root) return;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node){
         if (!/[\p{L}]/u.test(String(node.nodeValue || ''))) return NodeFilter.FILTER_REJECT;
