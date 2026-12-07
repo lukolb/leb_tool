@@ -13,6 +13,10 @@ $requestedRoleRaw = (string)($_GET['role'] ?? $_POST['role'] ?? '');
 $requestedRole = in_array($requestedRoleRaw, ['admin', 'teacher'], true) ? $requestedRoleRaw : '';
 
 $next = safe_login_next_path($nextRaw);
+$nextPath = rawurldecode((string)parse_url($next, PHP_URL_PATH));
+$basePath = rtrim(rawurldecode(APP_BASE_URL), '/');
+$relativeNextPath = substr($nextPath, strlen($basePath));
+$adminTarget = $needAdmin || preg_match('~^/(?:[/.]*/)*admin(?:/|$)~i', $relativeNextPath) === 1;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   try {
     csrf_verify();
@@ -43,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
           'actual_role' => $actualRole,
         ];
         audit('login', (int)$u['id']);
-        if ($requestedRole !== '' && $actualRole !== 'admin') {
+        if (($adminTarget && $activeRole !== 'admin') || ($requestedRole !== '' && $actualRole !== 'admin')) {
           $next = '';
         }
         if ($next !== '') {
@@ -103,7 +107,9 @@ $logo = $b['logo_path'] ?? '';
         <div class="alert danger"><strong><?=h($err)?></strong></div>
       <?php endif; ?>
       <?php if ($needAdmin): ?>
-        <div class="alert danger"><strong>Für diesen Bereich sind Adminrechte erforderlich. Bitte mit einem Admin-Konto anmelden.</strong></div>
+        <div class="alert danger"><strong><?=h(ui_lang() === 'en'
+          ? 'This page requires admin access. Teachers will continue to the teacher dashboard.'
+          : 'Diese Seite erfordert Adminrechte. Lehrkräfte gelangen nach der Anmeldung zur Lehrkraftübersicht.')?></strong></div>
       <?php endif; ?>
 
       <form id="loginForm" method="post" autocomplete="off">
@@ -117,7 +123,7 @@ $logo = $b['logo_path'] ?? '';
         <input name="password" type="password" required>
 
         <div class="actions">
-            <a class="btn primary" type="submit" onclick="document.getElementById('loginForm').submit(); return false;"><?=h(t('auth.login.submit'))?></a>
+            <button class="btn primary" type="submit"><?=h(t('auth.login.submit'))?></button>
           <a class="btn secondary" href="<?=h(url('forgot_password.php'))?>"><?=h(t('auth.login.forgot'))?></a>
         </div>
         <div class="alt-login">

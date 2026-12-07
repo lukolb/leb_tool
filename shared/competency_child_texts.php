@@ -158,6 +158,8 @@ function competency_child_text_catalog(PDO $pdo, int $templateId): array {
       'field_id' => (int)($childField['id'] ?? 0),
       'field_name' => (string)($childField['field_name'] ?? ''),
       'code' => trim((string)($rcff['competency_code'] ?? '')),
+      'original_child_text_de' => trim((string)($childField['label'] ?? '')),
+      'original_child_text_en' => trim((string)($childField['label_en'] ?? '')),
       'teacher_text_de' => $teacherDe,
       'teacher_text_en' => $teacherEn,
       'teacher_text_hash' => competency_child_text_teacher_hash($teacherDe, $teacherEn),

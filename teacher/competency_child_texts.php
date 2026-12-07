@@ -210,6 +210,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   }
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['print_lang'])) {
+  require __DIR__ . '/_competency_child_texts_print.php';
+  exit;
+}
+
 $catalog = $templateId > 0 ? competency_child_text_catalog($pdo, $templateId) : [];
 $overrides = $templateId > 0 ? competency_child_text_overrides($pdo, $templateId) : [];
 $aiGradeLevels = $templateId > 0 ? competency_child_text_grade_levels($pdo, $templateId) : [];
@@ -287,6 +292,21 @@ render_teacher_header(t('competency_child_texts.title', 'Kindertexte für Kompet
       <label for="competencySearch"><strong><?=h(t('competency_child_texts.search', 'Kompetenz suchen'))?></strong></label>
       <input class="input" id="competencySearch" type="search" placeholder="<?=h(t('competency_child_texts.search_placeholder', 'Text, Code oder Bereich'))?>">
     </div>
+  </div>
+
+  <div class="card">
+    <form method="get" class="competency-child-toolbar">
+      <input type="hidden" name="template_id" value="<?= (int)$templateId ?>">
+      <div>
+        <label for="printLang"><strong><?=h(ui_lang() === 'en' ? 'Print language' : 'Drucksprache')?></strong></label>
+        <select class="input" id="printLang" name="print_lang">
+          <option value="both"><?=h(ui_lang() === 'en' ? 'German and English' : 'Deutsch und Englisch')?></option>
+          <option value="de">Deutsch</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+      <div><button class="btn secondary" type="submit"><?=h(ui_lang() === 'en' ? 'Open print view' : 'Druckansicht öffnen')?></button></div>
+    </form>
   </div>
 
   <div class="card competency-child-view-actions">
