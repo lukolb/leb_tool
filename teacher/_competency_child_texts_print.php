@@ -36,6 +36,9 @@ $overrides = competency_child_text_overrides($pdo, $templateId);
     .texts { display: flex; gap: 1rem; }
     .wording { flex: 1; min-width: 0; }
     .wording p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .15rem 0; }
+    .wording dl { margin: .3rem 0 0; }
+    .wording dt { font-size: .9em; font-weight: 600; }
+    .wording dd { margin: 0 0 .45rem; }
     .writing-line { height: 1.2rem; border-bottom: 1px solid #aaa; }
     @page { margin: 13mm; }
     @media print {
@@ -65,12 +68,18 @@ $overrides = competency_child_text_overrides($pdo, $templateId);
       <h2><?=h(implode(' · ', $heading))?></h2>
       <div class="texts">
         <?php foreach ($languages as $lang):
+          $original = $item['teacher_text_' . $lang];
           $value = trim((string)($override['child_text_' . $lang] ?? ''));
           if ($value === '') $value = $item['original_child_text_' . $lang];
         ?>
           <section class="wording" lang="<?=h($lang)?>">
             <?php if (count($languages) > 1): ?><strong><?= $lang === 'en' ? 'English' : 'Deutsch' ?></strong><?php endif; ?>
-            <p><?=h($value !== '' ? $value : ($lang === 'en' ? 'No English text yet' : 'Noch kein deutscher Text'))?></p>
+            <dl>
+              <dt><?= $lang === 'en' ? 'Original competency wording' : 'Originalwortlaut der Kompetenz' ?></dt>
+              <dd><p><?=h($original !== '' ? $original : ($lang === 'en' ? 'No English original available' : 'Kein deutscher Originalwortlaut vorhanden'))?></p></dd>
+              <dt><?= $lang === 'en' ? 'Child-friendly wording' : 'Kindertext' ?></dt>
+              <dd><p><?=h($value !== '' ? $value : ($lang === 'en' ? 'No English text yet' : 'Noch kein deutscher Text'))?></p></dd>
+            </dl>
             <div class="writing-line" aria-hidden="true"></div>
             <div class="writing-line" aria-hidden="true"></div>
           </section>
