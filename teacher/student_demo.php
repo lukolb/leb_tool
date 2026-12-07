@@ -70,17 +70,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   try {
     csrf_verify();
     $classId = (int)($_POST['class_id'] ?? 0);
+    $useClassSettings = ($_POST['action'] ?? '') === 'start_with_class_settings';
     $referenceStudentId = (int)($_POST['reference_student_id'] ?? 0);
     $displayMode = strtolower(trim((string)($_POST['display_mode'] ?? 'groups')));
     $syllableColoring = (int)($_POST['syllable_coloring_enabled'] ?? 0) === 1;
     if ($classId <= 0) throw new RuntimeException(t('student_demo.error.class_required', 'Bitte wähle eine Klasse.'));
-    if (!in_array($displayMode, ['groups', 'items', 'beginner'], true)) {
+    if (!$useClassSettings && !in_array($displayMode, ['groups', 'items', 'beginner'], true)) {
       throw new RuntimeException(t('student_demo.error.mode_invalid', 'Die gewählte Ansicht ist ungültig.'));
     }
     if (($user['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId)) {
       throw new RuntimeException(t('session.forbidden.message', 'Keine Berechtigung.'));
     }
-    $stClass = $pdo->prepare('SELECT id, template_id, is_active FROM classes WHERE id=? LIMIT 1');
+    $stClass = $pdo->prepare('SELECT id, template_id, is_active, student_wizard_display, syllable_coloring_enabled FROM classes WHERE id=? LIMIT 1');
     $stClass->execute([$classId]);
     $selectedClass = $stClass->fetch(PDO::FETCH_ASSOC);
     if (!$selectedClass || (int)($selectedClass['is_active'] ?? 0) !== 1) {
@@ -89,6 +90,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ((int)($selectedClass['template_id'] ?? 0) <= 0) {
       throw new RuntimeException(t('student_demo.error.no_template', 'Der Klasse ist noch keine Vorlage zugeordnet.'));
     }
+    if ($useClassSettings) {
+      $displayMode = strtolower(trim((string)$selectedClass['student_wizard_display']));
+      if (!in_array($displayMode, ['groups', 'items', 'beginner'], true)) $displayMode = 'groups';
+      $syllableColoring = (int)$selectedClass['syllable_coloring_enabled'] === 1;
+      $referenceStudentId = (int)($demoStudentsByClass[$classId][0]['id'] ?? 0);
+    }
+
     $referenceValid = false;
     foreach (($demoStudentsByClass[$classId] ?? []) as $demoStudent) {
       if ((int)($demoStudent['id'] ?? 0) === $referenceStudentId) {

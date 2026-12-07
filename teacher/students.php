@@ -655,7 +655,7 @@ if (!user_can_access_class($pdo, $userId, $classId)) {
   exit;
 }
 
-$clsSt = $pdo->prepare("SELECT id, school_year, period_label, grade_level, label, name, student_wizard_display, syllable_coloring_enabled FROM classes WHERE id=? LIMIT 1");
+$clsSt = $pdo->prepare("SELECT id, school_year, period_label, grade_level, label, name, is_active, student_wizard_display, syllable_coloring_enabled FROM classes WHERE id=? LIMIT 1");
 $clsSt->execute([$classId]);
 $class = $clsSt->fetch();
 if (!$class) {
@@ -3097,6 +3097,10 @@ render_teacher_header(t('teacher.students.title', 'Schüler') . ' – ' . (strin
 
 <div class="card">
   <h2 style="margin-top:0;"><?=h(t('teacher.students.child_entry_card', 'Kinder-Eingabe (Klasse)'))?></h2>
+  <?php
+    $canStartClassDemo = (int)$class['is_active'] === 1
+      && count(array_filter($students, static fn($student) => (int)$student['is_active'] === 1)) > 0;
+  ?>
 
   <?php if (!$activeTpl): ?>
     <div class="alert"><?=h(t('teacher.students.no_active_template', 'Kein aktives Template – Kinder-Eingabe kann nicht gesteuert werden.'))?></div>
@@ -3116,6 +3120,13 @@ render_teacher_header(t('teacher.students.title', 'Schüler') . ' – ' . (strin
     </p>
 
     <div class="actions" style="justify-content:flex-start; flex-wrap:wrap;">
+      <?php if ($canStartClassDemo): ?>
+        <form method="post" action="<?=h(url('teacher/student_demo.php'))?>" target="_blank" rel="noopener" style="margin:0;">
+          <input type="hidden" name="csrf_token" value="<?=h(csrf_token())?>">
+          <input type="hidden" name="class_id" value="<?=(int)$classId?>">
+          <button class="btn secondary" type="submit" name="action" value="start_with_class_settings"><?=h(t('teacher.delegate_self_assessment.demo', 'Schüleransicht testen'))?></button>
+        </form>
+      <?php endif; ?>
       <form method="post" style="display:inline-flex; gap:8px; align-items:center; margin:0;">
         <input type="hidden" name="csrf_token" value="<?=h(csrf_token())?>">
         <input type="hidden" name="class_id" value="<?=h((string)$classId)?>">
