@@ -185,6 +185,30 @@ function build_delegation_completion_email(string $recipientName, array $complet
   );
 }
 
+function build_delegation_reopen_request_email(string $recipientName, array $request, string $link, string $lang = 'de'): string {
+  $lang = delegation_notification_lang($lang);
+  $delegateName = trim((string)($request['delegate_name'] ?? ''));
+  $note = trim((string)($request['note'] ?? ''));
+  $details = '<div style="border:1px solid #f1d18a;background:#fff8e8;border-radius:9px;padding:12px 14px;">'
+    . '<strong>' . delegation_notification_escape((string)($request['group_label'] ?? '')) . '</strong><br>'
+    . delegation_notification_escape(($lang === 'en' ? 'Class' : 'Klasse') . ': ' . (string)($request['class_label'] ?? '')) . '<br>'
+    . delegation_notification_escape((string)($request['school_year'] ?? '') . ' · ' . (string)($request['period_label'] ?? ''))
+    . ($delegateName !== '' ? '<br>' . delegation_notification_escape(($lang === 'en' ? 'Requested by' : 'Beantragt von') . ': ' . $delegateName) : '')
+    . ($note !== '' ? '<br><span style="color:#475569;">' . delegation_notification_escape(($lang === 'en' ? 'Comment' : 'Kommentar') . ': ' . $note) . '</span>' : '')
+    . '</div>';
+  return delegation_notification_email_frame(
+    $recipientName,
+    $lang === 'en' ? 'Reopen delegation' : 'Delegation erneut freigeben',
+    $lang === 'en'
+      ? 'A delegate would like to edit a completed area again. You can reopen it directly with the button below.'
+      : 'Eine delegierte Lehrkraft möchte einen fertiggemeldeten Bereich erneut bearbeiten. Über die Schaltfläche kannst du ihn direkt wieder freigeben.',
+    $details,
+    $link,
+    $lang === 'en' ? 'Reopen now' : 'Jetzt wieder freigeben',
+    $lang
+  );
+}
+
 function notify_delegation_assignments(PDO $pdo, array $events, int $actorUserId): int {
   $byRecipient = [];
   $seen = [];
@@ -314,6 +338,72 @@ function notify_delegation_completion(PDO $pdo, array $event, int $actorUserId):
       audit('delegation_completion_email', $actorUserId, [
         'recipient_user_id' => $delegatorId,
         'delegate_user_id' => $delegateId,
+        'class_id' => (int)($event['class_id'] ?? 0),
+        'group_key' => (string)($event['group_key'] ?? ''),
+        'sent' => false,
+        'reason' => 'mail_exception',
+      ]);
+    } catch (Throwable $ignored) {
+    }
+    return false;
+  }
+}
+
+function notify_delegation_reopen_request(PDO $pdo, array $event, int $actorUserId): bool {
+  $delegatorId = (int)($event['delegator_user_id'] ?? 0);
+  $delegateId = (int)($event['delegate_user_id'] ?? $actorUserId);
+  $delegationId = (int)($event['delegation_id'] ?? 0);
+  $rawToken = trim((string)($event['raw_token'] ?? ''));
+  if ($delegatorId <= 0 || $delegatorId === $delegateId || $delegationId <= 0 || !preg_match('/^[a-f0-9]{64}$/i', $rawToken)) {
+    return false;
+  }
+
+  try {
+    $recipient = delegation_notification_recipient($pdo, $delegatorId);
+    $class = delegation_notification_class($pdo, (int)($event['class_id'] ?? 0));
+    if (!$recipient || !$class) {
+      audit('delegation_reopen_request_email', $actorUserId, [
+        'recipient_user_id' => $delegatorId,
+        'delegate_user_id' => $delegateId,
+        'delegation_id' => $delegationId,
+        'class_id' => (int)($event['class_id'] ?? 0),
+        'group_key' => (string)($event['group_key'] ?? ''),
+        'sent' => false,
+        'reason' => !$recipient ? 'recipient_email_unavailable' : 'class_unavailable',
+      ]);
+      return false;
+    }
+
+    $lang = (string)$recipient['lang'];
+    $request = [
+      'class_label' => delegation_notification_class_label($class),
+      'group_label' => delegation_notification_group_label((string)($event['group_key'] ?? ''), $lang),
+      'school_year' => (string)($event['school_year'] ?? ''),
+      'period_label' => delegation_notification_period_label((string)($event['period_label'] ?? ''), $lang),
+      'delegate_name' => delegation_notification_user_name($pdo, $delegateId),
+      'note' => (string)($event['note'] ?? ''),
+    ];
+    $link = absolute_url('delegation_reopen_approve.php?delegation_id=' . $delegationId)
+      . '#token=' . rawurlencode($rawToken);
+    $subject = $lang === 'en' ? 'LEB Tool - Reopen delegation' : 'LEB-Tool - Delegation erneut freigeben';
+    $html = build_delegation_reopen_request_email((string)$recipient['name'], $request, $link, $lang);
+    $ok = send_email((string)$recipient['email'], $subject, $html);
+    audit('delegation_reopen_request_email', $actorUserId, [
+      'recipient_user_id' => $delegatorId,
+      'delegate_user_id' => $delegateId,
+      'delegation_id' => $delegationId,
+      'class_id' => (int)($event['class_id'] ?? 0),
+      'group_key' => (string)($event['group_key'] ?? ''),
+      'sent' => $ok,
+    ]);
+    return $ok;
+  } catch (Throwable $e) {
+    error_log('[delegation reopen request mail] ' . $e->getMessage());
+    try {
+      audit('delegation_reopen_request_email', $actorUserId, [
+        'recipient_user_id' => $delegatorId,
+        'delegate_user_id' => $delegateId,
+        'delegation_id' => $delegationId,
         'class_id' => (int)($event['class_id'] ?? 0),
         'group_key' => (string)($event['group_key'] ?? ''),
         'sent' => false,

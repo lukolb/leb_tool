@@ -43,7 +43,7 @@
   citecolor=primary
 }
 
-\newcommand{\HandbuchStand}{27.11.2026}
+\newcommand{\HandbuchStand}{16.12.2026}
 
 \newcommand{\HintBox}[1]{%
   \noindent\fcolorbox{primary}{hintbg}{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\textbf{Hinweis:} #1}}\par
@@ -1467,8 +1467,8 @@ Delegierte Lehrkräfte dürfen diesen Import nicht durchführen.
   \item Status \enquote{offen} verwenden und eine kurze Arbeitsnotiz mit Umfang und Termin ergänzen.
   \item Speichern. Der Bereich erscheint bei den Empfängern unter \enquote{Delegationen}; neu hinzugefügte Empfänger erhalten zusätzlich eine E-Mail mit Klasse, Gruppe beziehungsweise Untergruppe und Notiz. Kann der Mailserver eine Benachrichtigung nicht annehmen, bleibt die Delegation gespeichert und die Oberfläche zeigt sofort einen deutlichen Hinweis zur Prüfung von Empfängeradresse und Mail-Konfiguration.
   \item Empfänger öffnet die Delegation und bearbeitet nur den freigegebenen Bereich. Falls der Admin den Lesekontext aktiviert hat, blendet \enquote{Andere Fachbereiche anzeigen} die übrigen Bereiche ausschließlich schreibgeschützt ein oder aus.
-  \item Über \enquote{Delegation abschließen} den Status auf \enquote{erledigt} setzen; ein Kommentar kann die Rückgabe erläutern. Beim ersten Wechsel von \enquote{offen} zu \enquote{erledigt} wird die delegierende Person per E-Mail benachrichtigt.
-  \item Klassenbesitzer prüft die Beiträge. Bei Korrekturbedarf Status wieder öffnen; nach Abschluss Delegation nicht vorschnell löschen.
+  \item Über \enquote{Delegation abschließen} den Status auf \enquote{erledigt} setzen; ein Kommentar kann die Rückgabe erläutern. Bei diesem Statuswechsel wird die delegierende Person per E-Mail benachrichtigt. Danach bleibt die Delegation in der Übersicht sichtbar, \enquote{Öffnen} und \enquote{Selbsteinschätzung} sind jedoch deaktiviert und der Inhalt ist schreibgeschützt. Der Kommentar kann unter \enquote{Bearbeiten} weiterhin korrigiert werden.
+  \item Klassenbesitzer prüft die Beiträge. Bei Korrekturbedarf wählt die delegierte Lehrkraft unter \enquote{Bearbeiten} \enquote{Wiederöffnung beantragen}. Die delegierende Person erhält eine E-Mail und kann den Bereich über die darin enthaltene Ein-Klick-Schaltfläche direkt wieder freigeben. Erst danach werden Bearbeitung und Selbsteinschätzung erneut zugänglich; die delegierte Lehrkraft kann den Status nicht selbst zurück auf \enquote{offen} setzen.
 \end{enumerate}
 
 \begin{tabularx}{\textwidth}{|p{0.26\textwidth}|X|}
@@ -1481,7 +1481,7 @@ Delegiert an & Eine oder mehrere Lehrkräfte. Beiträge bleiben den Bearbeitern 
 \hline
 Offen & Arbeit steht aus oder wurde zur Korrektur zurückgegeben und zählt weiter zum Bearbeitungsstand.\\
 \hline
-Erledigt & Delegierte Person meldet die Arbeit zur Prüfung zurück. Dies bestätigt nicht automatisch die Endfreigabe des Klassenbesitzers.\\
+Erledigt & Delegierte Person meldet die Arbeit zur Prüfung zurück. Der Bereich bleibt sichtbar, ist aber schreibgeschützt; Öffnen und Selbsteinschätzung sind deaktiviert. Eine Wiederöffnung muss beantragt und durch die delegierende Person freigegeben werden.\\
 \hline
 Notiz/Kommentar & Arbeitsauftrag beziehungsweise Rückmeldung. Keine unnötigen personenbezogenen Details eintragen.\\
 \hline
@@ -2271,7 +2271,7 @@ Erlaubte logische Operatoren sind \texttt{!} beziehungsweise \texttt{not}, \text
 \index{Vorlese-Audios!Filter}\index{Vorlese-Audios!anhören}\index{Vorlese-Audios!löschen}\index{Vorlese-Audios!Bulk-Erzeugung}
 Die Filter \enquote{Schuljahr}, \enquote{Halbjahr} und \enquote{Klasse} grenzen sowohl die Dateiliste als auch die auswählbaren Klassen der Sammelerzeugung ein. \enquote{Alle angezeigten Klassen auswählen} und \enquote{Audios für Auswahl erzeugen} erzeugen nur fehlende Dateien für aktive Klassen. Das ist auch vor Aktivierung der Vorlesefunktion möglich; für Schüler bleibt Vorlesen dennoch bis zur Aktivierung ausgeschaltet. Für Kompetenz-Audios wird der aktuell gepflegte deutsche beziehungsweise englische Kindertext der Vorlage verwendet. Identische Texte werden unabhängig von der Klasse nur einmal gespeichert; Klassen erhalten lediglich eine Zuordnung zu dieser Datei. Beim Öffnen der Übersicht werden veraltete Quellen automatisch abgeglichen und ungenutzte Dateien gelöscht. Der Player dient der Qualitätskontrolle. \enquote{Löschen} entfernt eine Datei; die Sammellöschung erfordert Zeitraum und Bestätigungscheckbox.
 
-\section{Anhang: Funktionsstand November 2026}
+\section{Anhang: Funktionsstand Dezember 2026}
 Die folgende Liste fasst die für den aktuellen Betrieb besonders wichtigen Funktionsbereiche zusammen. Details und Sicherheitshinweise stehen in den jeweiligen Kapiteln.
 
 \begin{itemize}
@@ -2285,7 +2285,7 @@ Die folgende Liste fasst die für den aktuellen Betrieb besonders wichtigen Funk
   \item Kompetenzen, Kompetenzanträge, LaTeX-/RCFF-Pakete, AGs und eingebettete Schriftarten.
   \item Template-Mappings mit verschachtelten booleschen Bedingungen, Vergleichen, Negation sowie Wahr-/Else-Texten.
   \item Backups mit Analyse, Fristen, Schulzeitzone, E-Mail-Einstellungen, Audit-Log und sitzungsweiter Warnung sowie verlustfreier erneuter Anmeldung mit automatischer Rückkehr zur Herkunftsseite, falls der eingeblendete Dialog selbst abläuft.
-  \item Gesprächsansicht, Textbausteine, KI-Textprüfung, XSchool-Endnotenimport, klassenweite Übernahme definierter Schüler-Sperrwerte nach Rückfrage, Delegation ganzer Gruppen oder einzelner Untergruppen, eingeschränkte Selbsteinschätzungsdurchführung durch Delegierte sowie nachvollziehbare E-Mail-Benachrichtigungen bei Zuweisung und Fertigmeldung.
+  \item Gesprächsansicht, Textbausteine, KI-Textprüfung, XSchool-Endnotenimport, klassenweite Übernahme definierter Schüler-Sperrwerte nach Rückfrage, Delegation ganzer Gruppen oder einzelner Untergruppen, eingeschränkte Selbsteinschätzungsdurchführung durch Delegierte sowie nachvollziehbare E-Mail-Benachrichtigungen bei Zuweisung, Fertigmeldung und sicherer Wiederöffnungsanfrage.
   \item Elternfreigaben, optionale Downloads, Unterschriften und auswertbares beziehungsweise anonymes Gesprächsfeedback.
 \end{itemize}
 
@@ -2308,7 +2308,7 @@ Die folgende Liste fasst die für den aktuellen Betrieb besonders wichtigen Funk
 \end{enumerate}
 
 \vspace{1cm}
-{\small Stand: redaktionell mit dem Funktionsstand vom 27.11.2026 abgeglichen. Nach funktionsrelevanten Software-Updates sind Handbuchquelle, PDF, Screenshots und Versionsdatum gemeinsam zu aktualisieren.}
+{\small Stand: redaktionell mit dem Funktionsstand vom 16.12.2026 abgeglichen. Nach funktionsrelevanten Software-Updates sind Handbuchquelle, PDF, Screenshots und Versionsdatum gemeinsam zu aktualisieren.}
 
 \clearpage
 \section{Mini-Glossar}

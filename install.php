@@ -824,12 +824,18 @@ CREATE TABLE IF NOT EXISTS `class_group_delegations` (
   `user_id` bigint UNSIGNED NOT NULL,
   `status` enum('open','done') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'open',
   `note` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reopen_requested_at` datetime DEFAULT NULL,
+  `reopen_requested_by_user_id` bigint UNSIGNED DEFAULT NULL,
+  `reopen_reviewer_user_id` bigint UNSIGNED DEFAULT NULL,
+  `reopen_token_hash` char(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `reopen_token_expires_at` datetime DEFAULT NULL,
   `created_by_user_id` bigint UNSIGNED DEFAULT NULL,
   `updated_by_user_id` bigint UNSIGNED DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_class_group_deleg` (`class_id`,`school_year`,`period_label`,`group_key`,`user_id`),
+  UNIQUE KEY `uq_class_group_deleg_reopen_token` (`reopen_token_hash`),
   KEY `idx_class_group_deleg_user` (`user_id`),
   KEY `idx_class_group_deleg_class` (`class_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

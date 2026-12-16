@@ -1295,6 +1295,30 @@ function ensure_schema(PDO $pdo): void {
         // Keep the rest of the additive migrations available on restricted hosting.
       }
     }
+    if (db_has_table($pdo, 'class_group_delegations')) {
+      $delegationReopenColumns = [
+        'reopen_requested_at' => "DATETIME DEFAULT NULL AFTER note",
+        'reopen_requested_by_user_id' => "BIGINT UNSIGNED DEFAULT NULL AFTER reopen_requested_at",
+        'reopen_reviewer_user_id' => "BIGINT UNSIGNED DEFAULT NULL AFTER reopen_requested_by_user_id",
+        'reopen_token_hash' => "CHAR(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL AFTER reopen_reviewer_user_id",
+        'reopen_token_expires_at' => "DATETIME DEFAULT NULL AFTER reopen_token_hash",
+      ];
+      foreach ($delegationReopenColumns as $column => $definition) {
+        if (db_has_column($pdo, 'class_group_delegations', $column)) continue;
+        try {
+          $pdo->exec("ALTER TABLE class_group_delegations ADD COLUMN {$column} {$definition}");
+        } catch (Throwable $e) {
+          // Keep unrelated migrations available if a shared host rejects this ALTER.
+        }
+      }
+      if (!db_has_index($pdo, 'class_group_delegations', 'uq_class_group_deleg_reopen_token')) {
+        try {
+          $pdo->exec("CREATE UNIQUE INDEX uq_class_group_deleg_reopen_token ON class_group_delegations (reopen_token_hash)");
+        } catch (Throwable $e) {
+          // The request still remains safe because random token hashes are checked with the delegation id.
+        }
+      }
+    }
     if (db_has_table($pdo, 'class_child_group_unlocks') && db_column_character_length($pdo, 'class_child_group_unlocks', 'group_key') < 190) {
       try {
         $pdo->exec("ALTER TABLE class_child_group_unlocks MODIFY COLUMN group_key VARCHAR(190) COLLATE utf8mb4_unicode_ci NOT NULL");

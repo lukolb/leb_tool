@@ -122,6 +122,13 @@ try {
   $pdo = db();
   $u = current_user();
   $userId = (int)($u['id'] ?? 0);
+  $delegationReopenAvailable = true;
+  foreach (['reopen_requested_at', 'reopen_requested_by_user_id', 'reopen_reviewer_user_id', 'reopen_token_hash', 'reopen_token_expires_at'] as $reopenColumn) {
+    if (!db_has_column($pdo, 'class_group_delegations', $reopenColumn)) $delegationReopenAvailable = false;
+  }
+  $reopenSelect = $delegationReopenAvailable
+    ? 'd.reopen_requested_at, d.reopen_token_expires_at'
+    : 'NULL AS reopen_requested_at, NULL AS reopen_token_expires_at';
 
   $action = (string)($data['action'] ?? '');
   if ($action === '') throw new RuntimeException('action fehlt.');
@@ -129,7 +136,8 @@ try {
   if ($action === 'load') {
     if (($u['role'] ?? '') === 'admin') {
       $st = $pdo->query(
-        "SELECT d.class_id, d.school_year, d.period_label, d.group_key, d.user_id, d.status, d.note, d.updated_at,
+        "SELECT d.id AS delegation_id, d.class_id, d.school_year, d.period_label, d.group_key, d.user_id, d.status, d.note, d.updated_at,
+                {$reopenSelect},
                 c.school_year AS c_school_year, c.grade_level, c.label, c.name,
                 u.display_name
          FROM class_group_delegations d
@@ -141,7 +149,8 @@ try {
       $rows = $st->fetchAll(PDO::FETCH_ASSOC);
     } else {
       $st = $pdo->prepare(
-        "SELECT d.class_id, d.school_year, d.period_label, d.group_key, d.user_id, d.status, d.note, d.updated_at,
+        "SELECT d.id AS delegation_id, d.class_id, d.school_year, d.period_label, d.group_key, d.user_id, d.status, d.note, d.updated_at,
+                {$reopenSelect},
                 c.school_year AS c_school_year, c.grade_level, c.label, c.name,
                 u.display_name
          FROM class_group_delegations d
@@ -209,12 +218,20 @@ try {
       }
 
       if ($uid > 0 && !in_array($uid, $byClass[$cid]['groups'][$gk]['user_ids'], true)) {
+        $reopenRequestedAt = trim((string)($r['reopen_requested_at'] ?? ''));
+        $reopenExpiresAt = trim((string)($r['reopen_token_expires_at'] ?? ''));
+        $reopenPending = $reopenRequestedAt !== ''
+          && $reopenExpiresAt !== ''
+          && (strtotime($reopenExpiresAt) ?: 0) >= time();
         $byClass[$cid]['groups'][$gk]['user_ids'][] = $uid;
         $byClass[$cid]['groups'][$gk]['users'][] = [
+          'delegation_id' => (int)($r['delegation_id'] ?? 0),
           'user_id' => $uid,
           'user_name' => trim((string)($r['display_name'] ?? '')),
           'status' => (string)($r['status'] ?? 'open'),
           'note' => (string)($r['note'] ?? ''),
+          'reopen_requested' => $reopenPending,
+          'reopen_requested_at' => $reopenRequestedAt,
         ];
       }
       if ($uid > 0 && $uid === $userId) {
@@ -375,10 +392,6 @@ try {
 
     if ($classId <= 0 || $groupKey === '') throw new RuntimeException('Ungültige Parameter.');
 
-    if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId)) {
-      throw new RuntimeException('Keine Berechtigung.');
-    }
-
     $stc = $pdo->prepare("SELECT school_year FROM classes WHERE id=? LIMIT 1");
     $stc->execute([$classId]);
     $schoolYear = (string)($stc->fetchColumn() ?: '');
@@ -395,6 +408,9 @@ try {
     $st->execute([$classId, $schoolYear, $periodLabel, $groupKey, $userId]);
     $previousDelegation = $st->fetch(PDO::FETCH_ASSOC);
     if (!$previousDelegation) throw new RuntimeException('Nicht deine Delegation.');
+    if ((string)($previousDelegation['status'] ?? '') === 'done' && $status === 'open') {
+      throw new RuntimeException('Bitte beantrage die erneute Freigabe über „Bearbeiten“; fertiggemeldete Delegationen können nicht selbst wieder geöffnet werden.');
+    }
 
     upsert_class_group_delegation($pdo, $classId, $schoolYear, $periodLabel, $groupKey, $userId, $status, $note, $userId);
     $mailExpected = 0;
@@ -414,6 +430,102 @@ try {
       ], $userId) ? 1 : 0;
     }
     json_out(['ok'=>true, 'mail_notification'=>['expected'=>$mailExpected, 'sent'=>$mailSent]]);
+  }
+
+  if ($action === 'request_reopen') {
+    $classId = (int)($data['class_id'] ?? 0);
+    $groupKey = trim((string)($data['group_key'] ?? ''));
+    $periodLabel = normalize_period_label((string)($data['period_label'] ?? 'Standard'));
+    $note = trim((string)($data['note'] ?? ''));
+    if ($classId <= 0 || $groupKey === '') throw new RuntimeException('Ungültige Parameter.');
+    if (!$delegationReopenAvailable) {
+      throw new RuntimeException('Die Wiederöffnungsfunktion ist in dieser Installation noch nicht verfügbar.');
+    }
+
+    $stc = $pdo->prepare("SELECT school_year FROM classes WHERE id=? LIMIT 1");
+    $stc->execute([$classId]);
+    $schoolYear = (string)($stc->fetchColumn() ?: '');
+    if ($schoolYear === '') throw new RuntimeException('Klasse nicht gefunden.');
+
+    $st = $pdo->prepare(
+      "SELECT id, status, created_by_user_id, updated_by_user_id
+       FROM class_group_delegations
+       WHERE class_id=? AND school_year=? AND period_label=? AND group_key=? AND user_id=?
+       LIMIT 1"
+    );
+    $st->execute([$classId, $schoolYear, $periodLabel, $groupKey, $userId]);
+    $delegation = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$delegation) throw new RuntimeException('Nicht deine Delegation.');
+    if ((string)($delegation['status'] ?? '') !== 'done') {
+      throw new RuntimeException('Nur fertiggemeldete Delegationen müssen erneut freigegeben werden.');
+    }
+
+    $delegatorUserId = (int)($delegation['created_by_user_id'] ?? 0);
+    if ($delegatorUserId <= 0 || $delegatorUserId === $userId) {
+      $stOwner = $pdo->prepare(
+        "SELECT uca.user_id
+         FROM user_class_assignments uca
+         INNER JOIN users u ON u.id=uca.user_id
+         WHERE uca.class_id=? AND u.is_active=1 AND u.deleted_at IS NULL
+         ORDER BY uca.id ASC
+         LIMIT 1"
+      );
+      $stOwner->execute([$classId]);
+      $delegatorUserId = (int)($stOwner->fetchColumn() ?: 0);
+    }
+    if ($delegatorUserId <= 0 || $delegatorUserId === $userId) {
+      throw new RuntimeException('Die delegierende Person konnte nicht ermittelt werden.');
+    }
+
+    $rawToken = bin2hex(random_bytes(32));
+    $delegationId = (int)($delegation['id'] ?? 0);
+    $up = $pdo->prepare(
+      "UPDATE class_group_delegations
+       SET note=?,
+           reopen_requested_at=NOW(),
+           reopen_requested_by_user_id=?,
+           reopen_reviewer_user_id=?,
+           reopen_token_hash=?,
+           reopen_token_expires_at=DATE_ADD(NOW(), INTERVAL 7 DAY),
+           updated_by_user_id=?,
+           updated_at=NOW()
+       WHERE id=? AND user_id=? AND status='done'"
+    );
+    $up->execute([
+      $note,
+      $userId,
+      $delegatorUserId,
+      hash('sha256', $rawToken),
+      $userId,
+      $delegationId,
+      $userId,
+    ]);
+    if ($up->rowCount() !== 1) throw new RuntimeException('Die Wiederöffnungsanfrage konnte nicht gespeichert werden.');
+
+    audit('delegation_reopen_request', $userId, [
+      'delegation_id' => $delegationId,
+      'delegator_user_id' => $delegatorUserId,
+      'class_id' => $classId,
+      'group_key' => $groupKey,
+    ]);
+    $mailExpected = 1;
+    $mailSent = notify_delegation_reopen_request($pdo, [
+      'delegation_id' => $delegationId,
+      'delegator_user_id' => $delegatorUserId,
+      'delegate_user_id' => $userId,
+      'class_id' => $classId,
+      'school_year' => $schoolYear,
+      'period_label' => $periodLabel,
+      'group_key' => $groupKey,
+      'note' => $note,
+      'raw_token' => $rawToken,
+    ], $userId) ? 1 : 0;
+
+    json_out([
+      'ok' => true,
+      'reopen_requested' => true,
+      'mail_notification' => ['expected' => $mailExpected, 'sent' => $mailSent],
+    ]);
   }
 
   throw new RuntimeException('Unbekannte action.');

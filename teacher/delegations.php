@@ -7,7 +7,7 @@ require __DIR__ . '/_layout.php';
 require_teacher();
 
 $pageTitle = t('teacher.delegations.title', 'Delegationen');
-$pageIntro = t('teacher.delegations.intro', 'Hier siehst du alle Delegationen in Klassen, auf die du Zugriff hast – sowohl <strong>an dich</strong> als auch <strong>an andere</strong>. Du kannst Delegationen hier auch <strong>neu zuweisen</strong> oder <strong>aufheben</strong>.');
+$pageIntro = t('teacher.delegations.intro', 'Hier siehst du offene und fertiggemeldete Delegationen – sowohl <strong>an dich</strong> als auch <strong>an andere</strong>. Fertiggemeldete Bereiche bleiben sichtbar, sind aber bis zu einer erneuten Freigabe schreibgeschützt.');
 $pageSearchLabel = t('teacher.delegations.search', 'Suche');
 $pageSearchPlaceholder = t('teacher.delegations.search_placeholder', 'Klasse / Gruppe / Kollege…');
 $pageSearchHint = t('teacher.delegations.search_hint', '„Bearbeiten…“ öffnet den Dialog zum Zuweisen/Status/Kommentar.');
@@ -31,6 +31,11 @@ $statusLabel = t('teacher.delegations.status_label', 'Status:');
 $delegatedLabel = t('teacher.delegations.delegated_label', 'Delegiert an:');
 $clearShort = t('teacher.delegations.modal.clear_short', 'aufheben');
 $mailFailed = t('teacher.delegations.mail_failed', 'Die Änderung wurde gespeichert, aber {failed} von {expected} E-Mail-Benachrichtigungen konnten vom Mailserver nicht angenommen werden.');
+$doneReadonly = t('teacher.delegations.done_readonly', 'Fertiggemeldete Delegationen sind schreibgeschützt. Kommentaränderungen bleiben möglich.');
+$doneActionDisabled = t('teacher.delegations.done_action_disabled', 'Nach der Fertigmeldung nicht mehr verfügbar');
+$reopenRequest = t('teacher.delegations.reopen_request', 'Wiederöffnung beantragen');
+$reopenRequestAgain = t('teacher.delegations.reopen_request_again', 'Anfrage erneut senden');
+$reopenPending = t('teacher.delegations.reopen_pending', 'Wiederöffnung beantragt');
 
 render_teacher_header($pageTitle);
 ?>
@@ -78,6 +83,7 @@ render_teacher_header($pageTitle);
           <option value="open"><?=h($statusOpen)?></option>
           <option value="done"><?=h($statusDone)?></option>
         </select>
+        <div id="dlgDoneReadonly" class="muted" style="font-size:12px; margin-top:4px; display:none;"><?=h($doneReadonly)?></div>
       </div>
 
       <div style="flex:1; min-width:240px;">
@@ -87,6 +93,7 @@ render_teacher_header($pageTitle);
       </div>
 
       <div style="display:flex; gap:8px; margin-top: 10px;">
+        <button class="btn secondary" type="button" id="dlgRequestReopen" style="display:none;"><?=h($reopenRequest)?></button>
         <button class="btn secondary" type="button" data-close="1"><?=h($modalClose)?></button>
         <button class="btn" type="button" id="dlgSave"><?=h($modalSave)?></button>
       </div>
@@ -108,6 +115,7 @@ render_teacher_header($pageTitle);
 .modal{ position:fixed; inset:0; z-index:9999; }
 .modal-backdrop{ position:absolute; inset:0; background: rgba(0,0,0,0.35); }
 .modal-card{ position:relative; margin:12px auto; background:#fff; border-radius:16px; padding:14px; box-shadow: 0 12px 40px rgba(0,0,0,0.22); border:1px solid rgba(0,0,0,0.08); max-height: calc(100vh - 24px); overflow:auto; }
+.inbox-row .btn:disabled{ opacity:.45; cursor:not-allowed; filter:grayscale(1); }
 </style>
 
 <script>
@@ -126,6 +134,10 @@ render_teacher_header($pageTitle);
   const delegatedLabel = <?=json_encode($delegatedLabel)?>;
   const clearShort = <?=json_encode($clearShort)?>;
   const mailFailed = <?=json_encode($mailFailed)?>;
+  const doneActionDisabled = <?=json_encode($doneActionDisabled)?>;
+  const reopenRequest = <?=json_encode($reopenRequest)?>;
+  const reopenRequestAgain = <?=json_encode($reopenRequestAgain)?>;
+  const reopenPending = <?=json_encode($reopenPending)?>;
 
   const errBox = document.getElementById('errBox');
   const errMsg = document.getElementById('errMsg');
@@ -142,6 +154,8 @@ render_teacher_header($pageTitle);
   const dlgNote = document.getElementById('dlgNote');
   const dlgSave = document.getElementById('dlgSave');
   const dlgNotesAll = document.getElementById('dlgNotesAll');
+  const dlgDoneReadonly = document.getElementById('dlgDoneReadonly');
+  const dlgRequestReopen = document.getElementById('dlgRequestReopen');
 
   function esc(s){ return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
   function showErr(msg){ errMsg.textContent = msg; errBox.style.display='block'; }
@@ -215,8 +229,10 @@ render_teacher_header($pageTitle);
     const ids = Array.from(dlgUsers.querySelectorAll('input[data-user-checkbox="1"]:checked'))
       .map(cb => Number(cb.value || 0))
       .filter(v => v > 0);
-    const dis = (ids.length === 0);
-    dlgSt.disabled = dis;
+    const isDelegate = !!editCtx && !editCtx.can_assign;
+    const delegateDone = isDelegate && String(editCtx.my_status || '') === 'done';
+    const dis = !isDelegate && (ids.length === 0);
+    dlgSt.disabled = dis || delegateDone;
     dlgNote.disabled = dis;
     if (dis) {
       dlgSt.value = 'open';
@@ -242,6 +258,13 @@ render_teacher_header($pageTitle);
     dlgNote.value = String(noteValue || '');
     if (dlgNotesAll) {
       dlgNotesAll.textContent = notes.length ? notes.join(' · ') : '—';
+    }
+    const delegateDone = !ctx.can_assign && String(ctx.my_status || '') === 'done';
+    if (dlgDoneReadonly) dlgDoneReadonly.style.display = delegateDone ? 'block' : 'none';
+    if (dlgRequestReopen) {
+      dlgRequestReopen.style.display = delegateDone ? '' : 'none';
+      dlgRequestReopen.textContent = ctx.my_reopen_requested ? reopenRequestAgain : reopenRequest;
+      dlgRequestReopen.disabled = false;
     }
     syncDisableIfClearing();
     dlg.style.display = 'block';
@@ -293,6 +316,8 @@ render_teacher_header($pageTitle);
         const openUrl = baseOpen + `?delegated=1&class_id=${encodeURIComponent(String(c.class_id))}&view=item&group_key=${encodeURIComponent(String(g.group_key))}`;
         const selfAssessmentUrl = baseSelfAssessment + `?class_id=${encodeURIComponent(String(c.class_id))}`;
         const mine = (g.users || []).find(u => Number(u.user_id || 0) === currentUserId) || {};
+        const mineDone = g.is_mine && String(mine.status || 'open') === 'done';
+        const mineReopenRequested = mineDone && !!mine.reopen_requested;
         const flowLabel = g.is_mine ? 'eingehend' : 'ausgehend';
         const editBtn = canAssign
           ? `<a class="btn primary" type="button"
@@ -309,6 +334,7 @@ render_teacher_header($pageTitle);
                 data-note="${esc(note)}"
                 data-my-status="${esc(String(mine.status || 'open'))}"
                 data-my-note="${esc(String(mine.note || ''))}"
+                data-my-reopen-requested="${mine.reopen_requested ? '1' : '0'}"
                 data-can-assign="1"
               ><?=h(t('teacher.delegations.edit', 'Bearbeiten…'))?></a>`
           : (g.is_mine ? `<a class="btn secondary" type="button"
@@ -323,6 +349,7 @@ render_teacher_header($pageTitle);
                 data-users="${esc(JSON.stringify(g.users || []))}"
                 data-my-status="${esc(String(mine.status || 'open'))}"
                 data-my-note="${esc(String(mine.note || ''))}"
+                data-my-reopen-requested="${mine.reopen_requested ? '1' : '0'}"
                 data-can-assign="0"
               ><?=h(t('teacher.delegations.edit', 'Bearbeiten…'))?></a>` : '');
 
@@ -334,12 +361,17 @@ render_teacher_header($pageTitle);
                 <span class="${badgeCls}">${esc(badgeTxt)}</span>
                 <span class="badge-who">${esc(flowLabel)}</span>
                 <span class="badge-who">→ ${who ? esc(badgeAssigned.replace('{who}', who)) : '—'}</span>
+                ${mineReopenRequested ? `<span class="badge-who">↻ ${esc(reopenPending)}</span>` : ''}
                 ${notes.length ? ('<span class="badge-who">💬 ' + esc(notes.join(' · ')) + '</span>') : ''}
               </div>
             </div>
             <div class="row-actions" style="margin:0; display:flex; gap:8px; flex-wrap:wrap;">
-              ${g.is_mine ? `<a class="btn secondary" href="${openUrl}"><?=h(t('teacher.delegations.open', 'Öffnen'))?></a>` : ``}
-              ${g.is_mine ? `<a class="btn secondary" href="${selfAssessmentUrl}"><?=h(t('teacher.delegations.self_assessment', 'Selbsteinschätzung'))?></a>` : ``}
+              ${g.is_mine ? (mineDone
+                ? `<button class="btn secondary" type="button" disabled title="${esc(doneActionDisabled)}"><?=h(t('teacher.delegations.open', 'Öffnen'))?></button>`
+                : `<a class="btn secondary" href="${openUrl}"><?=h(t('teacher.delegations.open', 'Öffnen'))?></a>`) : ``}
+              ${g.is_mine ? (mineDone
+                ? `<button class="btn secondary" type="button" disabled title="${esc(doneActionDisabled)}"><?=h(t('teacher.delegations.self_assessment', 'Selbsteinschätzung'))?></button>`
+                : `<a class="btn secondary" href="${selfAssessmentUrl}"><?=h(t('teacher.delegations.self_assessment', 'Selbsteinschätzung'))?></a>`) : ``}
               ${editBtn}
             </div>
           </div>
@@ -373,6 +405,7 @@ render_teacher_header($pageTitle);
           note: String(btn.getAttribute('data-note')||''),
           my_status: String(btn.getAttribute('data-my-status')||'open'),
           my_note: String(btn.getAttribute('data-my-note')||''),
+          my_reopen_requested: (btn.getAttribute('data-my-reopen-requested') === '1'),
           can_assign: (btn.getAttribute('data-can-assign') === '1'),
         });
       });
@@ -386,6 +419,31 @@ render_teacher_header($pageTitle);
   }
   if (dlgUsers) dlgUsers.addEventListener('change', syncDisableIfClearing);
   if (dlgUserFilter) dlgUserFilter.addEventListener('input', filterDelegationUsers);
+
+  if (dlgRequestReopen) {
+    dlgRequestReopen.addEventListener('click', async () => {
+      if (!editCtx || editCtx.can_assign || String(editCtx.my_status || '') !== 'done') return;
+      dlgRequestReopen.disabled = true;
+      try {
+        const requestResult = await api('request_reopen', {
+          class_id: editCtx.class_id,
+          period_label: editCtx.period_label,
+          group_key: editCtx.group_key,
+          note: String(dlgNote.value || '')
+        });
+        const j = await api('load', {});
+        data = j.items || [];
+        users = j.users || users;
+        closeModal();
+        render();
+        const warning = mailWarning(requestResult);
+        if (warning) showErr(warning);
+      } catch (e) {
+        showErr(e.message || String(e));
+        dlgRequestReopen.disabled = false;
+      }
+    });
+  }
 
   if (dlgSave) {
     dlgSave.addEventListener('click', async () => {

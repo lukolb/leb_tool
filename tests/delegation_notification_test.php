@@ -103,6 +103,22 @@ delegation_notification_assert(
   'completion email must identify the delegate and include their note'
 );
 
+$reopenHtml = build_delegation_reopen_request_email('Grace', [
+  'group_label' => 'Deutsch',
+  'class_label' => '2b',
+  'school_year' => '2026/27',
+  'period_label' => '2. Halbjahr',
+  'delegate_name' => 'Ada',
+  'note' => 'Bitte für eine Korrektur erneut öffnen.',
+], 'https://leb.example/delegation_reopen_approve.php?delegation_id=12#token=secret', 'de');
+delegation_notification_assert(
+  str_contains($reopenHtml, 'Delegation erneut freigeben')
+    && str_contains($reopenHtml, 'Beantragt von: Ada')
+    && str_contains($reopenHtml, 'Jetzt wieder freigeben')
+    && str_contains($reopenHtml, 'Bitte für eine Korrektur erneut öffnen.'),
+  'reopen request email must identify the delegate, include the comment, and offer direct approval'
+);
+
 foreach ([$entryApi, $delegationsApi] as $source) {
   delegation_notification_assert(
     str_contains($source, 'notify_delegation_assignments')
@@ -120,6 +136,11 @@ $bootstrap = file_get_contents($root . '/bootstrap.php');
 delegation_notification_assert(
   is_string($bootstrap) && substr_count($bootstrap, '$sent = mail(') >= 2,
   'mail delivery must retry without custom transport parameters after an explicit transport rejection'
+);
+delegation_notification_assert(
+  str_contains($delegationsApi, "\$action === 'request_reopen'")
+    && str_contains($delegationsApi, 'notify_delegation_reopen_request'),
+  'the delegation inbox endpoint must notify the delegator about every reopening request'
 );
 
 fwrite(STDOUT, "delegation_notification_test: OK\n");

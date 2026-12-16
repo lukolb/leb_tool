@@ -2230,6 +2230,7 @@ render_teacher_header($pageTitle);
 
   const btnDelegationsTop = document.getElementById('btnDelegationsTop');
   const apiUrl = <?=json_encode(url('teacher/ajax/entry_api.php'))?>;
+  const delegationsInboxUrl = <?=json_encode(url('teacher/delegations.php'))?>;
   const textReviewApiUrl = <?=json_encode(url('teacher/ajax/text_review_api.php'))?>;
   const sessionStatusUrl = <?=json_encode(url('ajax/session_status.php'))?>;
   const loginUrl = <?=json_encode(url('login.php'))?>;
@@ -7341,9 +7342,14 @@ if (btnDelegationsTop) btnDelegationsTop.addEventListener('click', () => openDel
         note
       });
 
+      const mailWarning = delegationMailWarning(result);
+      if (status === 'done') {
+        if (mailWarning) window.alert(mailWarning);
+        window.location.assign(delegationsInboxUrl);
+        return;
+      }
       await loadClass(state.class_id);
       openDoneModal(gk);
-      const mailWarning = delegationMailWarning(result);
       if (mailWarning) showErr(mailWarning);
     });
   }
