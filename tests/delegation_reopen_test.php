@@ -14,6 +14,7 @@ foreach ([
   'install' => 'install.php',
   'page' => 'teacher/delegations.php',
   'api' => 'teacher/ajax/delegations_api.php',
+  'entry_api' => 'teacher/ajax/entry_api.php',
   'entry' => 'teacher/entry.php',
   'approval' => 'delegation_reopen_approve.php',
   'notifications' => 'shared/delegation_notifications.php',
@@ -33,9 +34,22 @@ foreach (['reopen_requested_at', 'reopen_requested_by_user_id', 'reopen_reviewer
 delegation_reopen_assert(
   str_contains($sources['page'], 'mineDone')
     && substr_count($sources['page'], 'disabled title="${esc(doneActionDisabled)}"') === 2
+    && str_contains($sources['page'], 'completedViewUrl')
+    && str_contains($sources['page'], 'viewCompleted')
     && str_contains($sources['page'], "api('request_reopen'")
     && str_contains($sources['page'], 'my_reopen_requested'),
   'completed incoming delegations must stay visible with disabled work buttons and a reopening request action'
+);
+
+delegation_reopen_assert(
+  str_contains($sources['bootstrap'], 'function user_can_view_completed_delegation')
+    && str_contains($sources['bootstrap'], "d.status='done'")
+    && str_contains($sources['entry'], 'COMPLETED_DELEGATION_VIEW')
+    && str_contains($sources['entry'], 'read_only: 1')
+    && str_contains($sources['entry'], 'can_edit: 0')
+    && str_contains($sources['entry_api'], '!$completedDelegationView && can_user_edit_field_in_view')
+    && substr_count($sources['entry_api'], 'delegated_users_for_field_meta($pdo, $classId, $schoolYear, $periodLabel, $meta, true)') >= 2,
+  'completed delegates must have a scope-bound read-only viewer without recovering write access'
 );
 
 delegation_reopen_assert(
@@ -63,7 +77,8 @@ delegation_reopen_assert(
 
 delegation_reopen_assert(
   str_contains($sources['handbook'], '\\enquote{Wiederöffnung beantragen}')
-    && str_contains($sources['handbook'], 'Ein-Klick-Schaltfläche'),
+    && str_contains($sources['handbook'], 'Ein-Klick-Schaltfläche')
+    && str_contains($sources['handbook'], '\\enquote{Ansehen}'),
   'the handbook must document the completed and reopening workflow'
 );
 

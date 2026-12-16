@@ -2359,6 +2359,30 @@ function user_can_access_class(PDO $pdo, int $userId, int $classId): bool {
 }
 
 /**
+ * A completed delegation no longer grants normal class access, but its
+ * recipient may still inspect exactly that completed scope in read-only mode.
+ */
+function user_can_view_completed_delegation(PDO $pdo, int $userId, int $classId, string $groupKey): bool {
+  $groupKey = trim($groupKey);
+  if ($userId <= 0 || $classId <= 0 || $groupKey === '') return false;
+
+  try {
+    $st = $pdo->prepare(
+      "SELECT 1
+       FROM class_group_delegations d
+       JOIN classes c ON c.id=d.class_id
+       WHERE d.class_id=? AND d.user_id=? AND d.group_key=? AND d.status='done'
+         AND d.school_year=c.school_year AND d.period_label=c.period_label
+       LIMIT 1"
+    );
+    $st->execute([$classId, $userId, $groupKey]);
+    return (bool)$st->fetchColumn();
+  } catch (Throwable $e) {
+    return false;
+  }
+}
+
+/**
  * Class management is intentionally narrower than class access. Delegations
  * grant access to delegated report work and its self-assessment workflow, but
  * never turn a delegate into a class teacher who may edit class/student data.

@@ -33,6 +33,7 @@ $clearShort = t('teacher.delegations.modal.clear_short', 'aufheben');
 $mailFailed = t('teacher.delegations.mail_failed', 'Die Änderung wurde gespeichert, aber {failed} von {expected} E-Mail-Benachrichtigungen konnten vom Mailserver nicht angenommen werden.');
 $doneReadonly = t('teacher.delegations.done_readonly', 'Fertiggemeldete Delegationen sind schreibgeschützt. Kommentaränderungen bleiben möglich.');
 $doneActionDisabled = t('teacher.delegations.done_action_disabled', 'Nach der Fertigmeldung nicht mehr verfügbar');
+$viewCompleted = t('teacher.delegations.view_completed', 'Ansehen');
 $reopenRequest = t('teacher.delegations.reopen_request', 'Wiederöffnung beantragen');
 $reopenRequestAgain = t('teacher.delegations.reopen_request_again', 'Anfrage erneut senden');
 $reopenPending = t('teacher.delegations.reopen_pending', 'Wiederöffnung beantragt');
@@ -135,6 +136,7 @@ render_teacher_header($pageTitle);
   const clearShort = <?=json_encode($clearShort)?>;
   const mailFailed = <?=json_encode($mailFailed)?>;
   const doneActionDisabled = <?=json_encode($doneActionDisabled)?>;
+  const viewCompleted = <?=json_encode($viewCompleted)?>;
   const reopenRequest = <?=json_encode($reopenRequest)?>;
   const reopenRequestAgain = <?=json_encode($reopenRequestAgain)?>;
   const reopenPending = <?=json_encode($reopenPending)?>;
@@ -314,6 +316,7 @@ render_teacher_header($pageTitle);
         const badgeCls = st==='done' ? 'badge-st done' : 'badge-st';
         const badgeTxt = st==='done' ? statusDone : statusOpen;
         const openUrl = baseOpen + `?delegated=1&class_id=${encodeURIComponent(String(c.class_id))}&view=item&group_key=${encodeURIComponent(String(g.group_key))}`;
+        const completedViewUrl = openUrl + `&read_only=1`;
         const selfAssessmentUrl = baseSelfAssessment + `?class_id=${encodeURIComponent(String(c.class_id))}`;
         const mine = (g.users || []).find(u => Number(u.user_id || 0) === currentUserId) || {};
         const mineDone = g.is_mine && String(mine.status || 'open') === 'done';
@@ -367,7 +370,7 @@ render_teacher_header($pageTitle);
             </div>
             <div class="row-actions" style="margin:0; display:flex; gap:8px; flex-wrap:wrap;">
               ${g.is_mine ? (mineDone
-                ? `<button class="btn secondary" type="button" disabled title="${esc(doneActionDisabled)}"><?=h(t('teacher.delegations.open', 'Öffnen'))?></button>`
+                ? `<a class="btn secondary" href="${completedViewUrl}">${esc(viewCompleted)}</a><button class="btn secondary" type="button" disabled title="${esc(doneActionDisabled)}"><?=h(t('teacher.delegations.open', 'Öffnen'))?></button>`
                 : `<a class="btn secondary" href="${openUrl}"><?=h(t('teacher.delegations.open', 'Öffnen'))?></a>`) : ``}
               ${g.is_mine ? (mineDone
                 ? `<button class="btn secondary" type="button" disabled title="${esc(doneActionDisabled)}"><?=h(t('teacher.delegations.self_assessment', 'Selbsteinschätzung'))?></button>`

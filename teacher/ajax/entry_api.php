@@ -1059,7 +1059,7 @@ function upsert_class_group_delegation(PDO $pdo, int $classId, string $schoolYea
   audit('class_group_delegation_upsert', $actorUserId, ['class_id'=>$classId,'school_year'=>$schoolYear,'period_label'=>$periodLabel,'group_key'=>$groupKey,'user_id'=>$userId,'status'=>$status]);
 }
 
-function delegated_users_for_group(PDO $pdo, int $classId, string $schoolYear, string $periodLabel, $groupKey): array {
+function delegated_users_for_group(PDO $pdo, int $classId, string $schoolYear, string $periodLabel, $groupKey, bool $onlyOpen = false): array {
   $aliases = is_array($groupKey) ? $groupKey : group_key_aliases_from_key((string)$groupKey);
   $aliases = array_values(array_unique(array_filter(array_map(fn($k) => trim((string)$k), $aliases), fn($k) => $k !== '')));
   if (!$aliases) return [];
@@ -1068,7 +1068,8 @@ function delegated_users_for_group(PDO $pdo, int $classId, string $schoolYear, s
   $st = $pdo->prepare(
     "SELECT user_id
      FROM class_group_delegations
-     WHERE class_id=? AND school_year=? AND period_label=? AND group_key IN ($in)
+     WHERE class_id=? AND school_year=? AND period_label=? AND group_key IN ($in)"
+     . ($onlyOpen ? " AND status='open'" : '') . "
      ORDER BY user_id ASC"
   );
   $st->execute(array_merge([$classId, $schoolYear, $periodLabel], $aliases));
@@ -1080,9 +1081,9 @@ function delegated_users_for_group(PDO $pdo, int $classId, string $schoolYear, s
   return $out;
 }
 
-function delegated_users_for_field_meta(PDO $pdo, int $classId, string $schoolYear, string $periodLabel, array $meta): array {
+function delegated_users_for_field_meta(PDO $pdo, int $classId, string $schoolYear, string $periodLabel, array $meta, bool $onlyOpen = false): array {
   foreach (delegation_key_aliases_from_meta($meta) as $groupKey) {
-    $assigned = delegated_users_for_group($pdo, $classId, $schoolYear, $periodLabel, (string)$groupKey);
+    $assigned = delegated_users_for_group($pdo, $classId, $schoolYear, $periodLabel, (string)$groupKey, $onlyOpen);
     if ($assigned) return $assigned;
   }
   return [];
@@ -1108,7 +1109,7 @@ function can_user_edit_group(PDO $pdo, array $currentUser, int $classId, string 
   if (($currentUser['role'] ?? '') === 'admin') return true;
   $uid = (int)($currentUser['id'] ?? 0);
   if ($uid <= 0) return false;
-  $assigned = delegated_users_for_group($pdo, $classId, $schoolYear, $periodLabel, $groupKey);
+  $assigned = delegated_users_for_group($pdo, $classId, $schoolYear, $periodLabel, $groupKey, true);
   if (!$assigned) return true;        // not delegated => anyone with class access may edit
   return in_array($uid, $assigned, true);              // delegated => only delegates
 }
@@ -1118,7 +1119,7 @@ function can_user_edit_field(PDO $pdo, array $currentUser, int $classId, string 
   $uid = (int)($currentUser['id'] ?? 0);
   if ($uid <= 0) return false;
 
-  $assigned = delegated_users_for_field_meta($pdo, $classId, $schoolYear, $periodLabel, $meta);
+  $assigned = delegated_users_for_field_meta($pdo, $classId, $schoolYear, $periodLabel, $meta, true);
   $isClassTeacher = user_is_class_teacher($pdo, $uid, $classId);
   if (!$assigned) return $isClassTeacher;
 
@@ -1146,7 +1147,7 @@ function can_user_edit_field_in_view(
   if (($currentUser['role'] ?? '') === 'admin') return true;
   $uid = (int)($currentUser['id'] ?? 0);
   if ($uid <= 0) return false;
-  $assigned = delegated_users_for_field_meta($pdo, $classId, $schoolYear, $periodLabel, $meta);
+  $assigned = delegated_users_for_field_meta($pdo, $classId, $schoolYear, $periodLabel, $meta, true);
   return $assigned && in_array($uid, $assigned, true);
 }
 
@@ -2092,8 +2093,12 @@ try {
     $classId = (int)($data['class_id'] ?? 0);
     if ($classId <= 0) throw new RuntimeException('class_id fehlt.');
     $delegatedView = ((int)($data['delegated'] ?? 0) === 1);
+    $completedDelegationGroupKey = trim((string)($data['group_key'] ?? ''));
+    $completedDelegationView = $delegatedView
+      && ((int)($data['read_only'] ?? 0) === 1)
+      && user_can_view_completed_delegation($pdo, $userId, $classId, $completedDelegationGroupKey);
 
-    if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId)) {
+    if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId) && !$completedDelegationView) {
       throw new RuntimeException('Keine Berechtigung.');
     }
 
@@ -2264,7 +2269,7 @@ try {
         ];
       }
 
-      $canEditClassField = can_user_edit_field_in_view(
+      $canEditClassField = !$completedDelegationView && can_user_edit_field_in_view(
         $pdo,
         $u,
         $classId,
@@ -2347,7 +2352,7 @@ try {
       $base = base_field_key((string)$f['field_name']);
       $child = ($base !== '' && isset($childByBase[$base])) ? $childByBase[$base] : null;
 
-      $canEditField = can_user_edit_field_in_view(
+      $canEditField = !$completedDelegationView && can_user_edit_field_in_view(
         $pdo,
         $u,
         $classId,
@@ -2636,7 +2641,7 @@ try {
         'values_parts' => $classValues['parts'] ?? [],
         'value_by_name' => $classValueByName,
       ],
-      'ai_enabled' => ai_provider_enabled(),
+      'ai_enabled' => !$completedDelegationView && ai_provider_enabled(),
       'class_grade_level' => $classGradeLevel !== false ? $classGradeLevel : null,
       'is_class_teacher' => $isClassTeacher,
     ]);

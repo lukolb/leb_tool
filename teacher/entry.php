@@ -12,21 +12,28 @@ $userId = (int)($u['id'] ?? 0);
 
 $classId = (int)($_GET['class_id'] ?? 0);
 $delegatedMode = ((int)($_GET['delegated'] ?? 0) === 1);
+$completedDelegationGroupKey = trim((string)($_GET['group_key'] ?? ''));
+$completedDelegationView = $delegatedMode
+  && ((int)($_GET['read_only'] ?? 0) === 1)
+  && user_can_view_completed_delegation($pdo, $userId, $classId, $completedDelegationGroupKey);
 $childMode = ((int)($_GET['child'] ?? 0) === 1);
 $childEditOverride = ((int)($_GET['child_edit'] ?? 0) === 1);
 $meetingMode = ((int)($_GET['meeting'] ?? 0) === 1);
 if ($meetingMode && $childMode) $meetingMode = false;
 
 $jsDelegatedMode = $delegatedMode ? 1 : 0;
+$jsCompletedDelegationView = $completedDelegationView ? 1 : 0;
 $jsUserId = $userId;
 $jsCanDelegate = $delegatedMode ? 0 : 1;
 $cfg = app_config();
 $delegationCfg = $cfg['delegation'] ?? [];
 $delegationShowOtherFieldsReadonly = (bool)($delegationCfg['show_other_fields_readonly'] ?? false);
 $jsDelegationShowOtherFieldsReadonly = $delegationShowOtherFieldsReadonly ? 1 : 0;
-$delegationNotice = $delegationShowOtherFieldsReadonly
-  ? t('teacher.entry.delegation_notice_readonly')
-  : t('teacher.entry.delegation_notice');
+$delegationNotice = $completedDelegationView
+  ? t('teacher.entry.completed_delegation_notice', 'Diese fertiggemeldete Delegation wird nur zur Ansicht geöffnet. Änderungen und Selbsteinschätzung sind gesperrt.')
+  : ($delegationShowOtherFieldsReadonly
+    ? t('teacher.entry.delegation_notice_readonly')
+    : t('teacher.entry.delegation_notice'));
 
 if (($u['role'] ?? '') === 'admin') {
   $st = $pdo->query("SELECT id, school_year, period_label, grade_level, label, name FROM classes WHERE is_active=1 ORDER BY school_year DESC, grade_level DESC, label ASC, name ASC");
@@ -95,7 +102,7 @@ if (($u['role'] ?? '') !== 'admin') {
       exit;
     }
 
-    if (!user_can_access_class($pdo, $userId, $classId)) {
+    if (!user_can_access_class($pdo, $userId, $classId) && !$completedDelegationView) {
       http_response_code(403);
       echo h(t('teacher.entry.forbidden'));
       exit;
@@ -123,7 +130,7 @@ function period_label_display(?string $raw): string {
     : t('admin.classes.period.h1', '1. Halbjahr');
 }
 
-if ($classId > 0 && ($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId)) {
+if ($classId > 0 && ($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId) && !$completedDelegationView) {
   http_response_code(403);
   echo h(t('teacher.entry.forbidden'));
   exit;
@@ -981,6 +988,8 @@ render_teacher_header($pageTitle);
     <?php else: ?>
       <?php if (!$delegatedMode): ?>
         <button class="btn" type="button" id="btnDelegationsTop"><?=h(t('teacher.entry.delegate_action'))?></button>
+      <?php elseif ($completedDelegationView): ?>
+        <a class="btn secondary" href="<?=h(url('teacher/delegations.php'))?>"><?=h(t('teacher.entry.completed_delegation_back', 'Zurück zu Delegationen'))?></a>
       <?php else: ?>
         <a class="btn secondary" href="<?=h(url('teacher/students.php?class_id=' . (int)$classId))?>"><?=h(t('teacher.delegations.self_assessment', 'Selbsteinschätzung'))?></a>
         <button class="btn" type="button" id="btnDelegationDoneTop"><?=h(t('teacher.entry.complete_delegation'))?></button>
@@ -1045,7 +1054,7 @@ render_teacher_header($pageTitle);
 
   <?php if ($delegatedMode): ?>
     <div class="alert" style="margin-top:10px;"><strong><?=h(t('teacher.entry.delegation'))?></strong> <?=h($delegationNotice)?></div>
-    <?php if ($delegationShowOtherFieldsReadonly): ?>
+    <?php if ($delegationShowOtherFieldsReadonly && !$completedDelegationView): ?>
       <label class="toggle-switch" style="margin-top:8px;">
         <input type="checkbox" id="toggleDelegationOtherFields" checked>
         <span class="toggle-slider" aria-hidden="true"></span>
@@ -1355,7 +1364,7 @@ render_teacher_header($pageTitle);
   </div>
 </div>
 
-<?php if ($delegatedMode): ?>
+<?php if ($delegatedMode && !$completedDelegationView): ?>
 <div id="dlgDelegationDone" class="modal" style="display:none;">
   <div class="modal-backdrop" data-close="1"></div>
   <div class="modal-card">
@@ -2039,6 +2048,8 @@ render_teacher_header($pageTitle);
 <script>
 (function(){
   const DELEGATED_MODE = (<?= (int)$jsDelegatedMode ?> === 1);
+  const COMPLETED_DELEGATION_VIEW = (<?= (int)$jsCompletedDelegationView ?> === 1);
+  const COMPLETED_DELEGATION_GROUP_KEY = <?=json_encode($completedDelegationGroupKey)?>;
   const CURRENT_USER_ID = Number(<?= (int)$jsUserId ?>);
   const CAN_DELEGATE = (<?= (int)$jsCanDelegate ?> === 1);
   const DELEGATED_READONLY_VISIBLE = (<?= (int)$jsDelegationShowOtherFieldsReadonly ?> === 1);
@@ -3282,12 +3293,16 @@ render_teacher_header($pageTitle);
   }
 
   async function api(action, payload, options = {}){
-    const delegated = DELEGATED_MODE ? { delegated: 1 } : {};
+    const delegated = DELEGATED_MODE
+      ? { delegated: 1, ...(COMPLETED_DELEGATION_VIEW ? { read_only: 1, group_key: COMPLETED_DELEGATION_GROUP_KEY } : {}) }
+      : {};
     return apiFetchJson(apiUrl, { action, csrf_token: csrf, ...delegated, ...payload }, options);
   }
 
   function fireAndForget(action, payload){
-    const delegated = DELEGATED_MODE ? { delegated: 1 } : {};
+    const delegated = DELEGATED_MODE
+      ? { delegated: 1, ...(COMPLETED_DELEGATION_VIEW ? { read_only: 1, group_key: COMPLETED_DELEGATION_GROUP_KEY } : {}) }
+      : {};
     const body = JSON.stringify({ action, csrf_token: csrf, ...delegated, ...payload });
     if (navigator.sendBeacon) {
       const blob = new Blob([body], { type: 'application/json' });
@@ -4458,7 +4473,7 @@ render_teacher_header($pageTitle);
     if (!btnPdfEntry) return;
     const sid = Number(student?.id || 0);
     const cid = Number(state.class_id || 0);
-    const active = !!sid && !!cid;
+    const active = !COMPLETED_DELEGATION_VIEW && !!sid && !!cid;
     btnPdfEntry.disabled = !active;
     btnPdfEntry.dataset.studentId = active ? String(sid) : '';
   }
@@ -6998,9 +7013,25 @@ render_teacher_header($pageTitle);
       state.template = j.template;
       state.groups = j.groups;
       
-      // In delegated mode: show ONLY groups delegated to current user (hide everything else completely)
+      // A completed delegation remains inspectable, but only its own scope is
+      // shown and every field is forced into read-only rendering.
+      if (COMPLETED_DELEGATION_VIEW) {
+        const uid = CURRENT_USER_ID;
+        const targetKey = String(COMPLETED_DELEGATION_GROUP_KEY || '');
+        state.groups = (state.groups || []).map(g => {
+          const fields = (g.fields || []).filter(f => {
+            const effectiveDelegation = f?.delegation || g?.delegation || null;
+            const delUids = Array.isArray(effectiveDelegation?.user_ids)
+              ? effectiveDelegation.user_ids.map(x => Number(x)).filter(x => x > 0)
+              : [];
+            const delegationKey = String(effectiveDelegation?.group_key || f?.delegation_scope_key || g?.key || '');
+            return delUids.includes(uid) && delegationKey === targetKey;
+          }).map(f => ({ ...f, can_edit: 0 }));
+          return fields.length ? { ...g, fields, can_edit: 0 } : null;
+        }).filter(Boolean);
+      // In active delegated mode: show ONLY groups delegated to current user
       // unless read-only visibility is enabled for other fields.
-      if (DELEGATED_MODE && (!DELEGATED_READONLY_VISIBLE || !delegatedShowOtherFields)) {
+      } else if (DELEGATED_MODE && (!DELEGATED_READONLY_VISIBLE || !delegatedShowOtherFields)) {
         const uid = CURRENT_USER_ID;
         state.groups = (state.groups || []).map(g => {
           const fields = (g.fields || []).filter(f => {
@@ -7038,7 +7069,7 @@ render_teacher_header($pageTitle);
       state.class_fields = j.class_fields || null;
       state.progress_summary = j.progress_summary || null;
       state.text_snippets = j.text_snippets || [];
-      state.ai_enabled = !!j.ai_enabled;
+      state.ai_enabled = !COMPLETED_DELEGATION_VIEW && !!j.ai_enabled;
       state.class_grade_level = j.class_grade_level || null;
       state.is_class_teacher = !!j.is_class_teacher;
       aiCache = new Map();
@@ -7055,7 +7086,7 @@ render_teacher_header($pageTitle);
 
       // In delegated mode: class fields should not be visible/editable here
       // unless read-only visibility is enabled.
-      if (DELEGATED_MODE && (!DELEGATED_READONLY_VISIBLE || !delegatedShowOtherFields)) {
+      if (COMPLETED_DELEGATION_VIEW || (DELEGATED_MODE && (!DELEGATED_READONLY_VISIBLE || !delegatedShowOtherFields))) {
         state.class_fields = null;
       }
 
