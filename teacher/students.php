@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/../bootstrap.php';
 require __DIR__ . '/_layout.php';
 require_once __DIR__ . '/../shared/group_keys.php';
+require_once __DIR__ . '/../shared/student_progress.php';
 require_once __DIR__ . '/../shared/student_list_reconciliation.php';
 require_teacher();
 
@@ -434,10 +435,8 @@ function load_report_instance_map_for_template(PDO $pdo, array $studentIds, int 
   return $map;
 }
 
-function build_child_group_progress(PDO $pdo, array $groups, array $studentIds, array $reportMap): array {
-  if (!$groups || !$studentIds) return [];
-  $studentIds = array_values(array_filter(array_map('intval', $studentIds), fn($x)=>$x>0));
-  if (!$studentIds) return [];
+function build_child_group_progress(PDO $pdo, int $templateId, array $groups, array $studentIds, array $reportMap): array {
+  if ($templateId <= 0 || !$groups || !$studentIds) return [];
 
   $fieldGroupMap = [];
   $fieldIds = [];
@@ -456,7 +455,7 @@ function build_child_group_progress(PDO $pdo, array $groups, array $studentIds, 
   }
   $reportIds = array_values(array_unique($reportIds));
 
-  $filledByReportGroup = [];
+  $completedByReportField = [];
   if ($reportIds && $fieldIds) {
     $phR = implode(',', array_fill(0, count($reportIds), '?'));
     $phF = implode(',', array_fill(0, count($fieldIds), '?'));
@@ -474,35 +473,13 @@ function build_child_group_progress(PDO $pdo, array $groups, array $studentIds, 
       $valTxt = trim((string)($r['value_text'] ?? ''));
       $valJson = trim((string)($r['value_json'] ?? ''));
       if ($valTxt === '' && $valJson === '') continue;
-      $gKey = $fieldGroupMap[$fid] ?? '';
-      if ($gKey === '') continue;
-      if (!isset($filledByReportGroup[$rid])) $filledByReportGroup[$rid] = [];
-      $filledByReportGroup[$rid][$gKey] = ($filledByReportGroup[$rid][$gKey] ?? 0) + 1;
+      if (!isset($fieldGroupMap[$fid])) continue;
+      $completedByReportField[$rid][$fid] = true;
     }
   }
 
-  $out = [];
-  $studentsTotal = count($studentIds);
-  foreach ($groups as $gKey => $gData) {
-    $fieldsTotal = count($gData['field_ids'] ?? []);
-    $done = 0;
-    if ($fieldsTotal > 0) {
-      foreach ($studentIds as $sid) {
-        $rid = (int)($reportMap[$sid] ?? 0);
-        $filled = ($rid > 0 && isset($filledByReportGroup[$rid][$gKey]))
-          ? (int)$filledByReportGroup[$rid][$gKey]
-          : 0;
-        if ($filled >= $fieldsTotal) $done++;
-      }
-    }
-    $out[$gKey] = [
-      'students_done' => $done,
-      'students_total' => $studentsTotal,
-      'fields_total' => $fieldsTotal,
-      'students_percent' => $studentsTotal > 0 ? round(($done / $studentsTotal) * 100) : null,
-    ];
-  }
-  return $out;
+  $lockedByReportField = load_student_progress_locked_child_fields($pdo, $templateId, $reportIds, $fieldIds);
+  return calculate_child_group_progress($groups, $studentIds, $reportMap, $completedByReportField, $lockedByReportField);
 }
 
 function students_json_out(array $payload, int $status = 200): never {
@@ -1981,7 +1958,7 @@ function delegate_self_assessment_data(
     ? load_report_instance_map_for_template($pdo, $studentIds, $templateId, $schoolYear, $periodLabel)
     : [];
   $scopeProgress = ($scopes && $studentIds)
-    ? build_child_group_progress($pdo, $scopes, $studentIds, $reportMap)
+    ? build_child_group_progress($pdo, $templateId, $scopes, $studentIds, $reportMap)
     : [];
 
   return ['students' => $students, 'progress' => $progress, 'scope_progress' => $scopeProgress];
@@ -3016,7 +2993,7 @@ $groupUnlockInfo = ($tplIdForUi && $schoolYearUi !== '')
   : ['active' => false, 'map' => []];
 if ($childGroups && $studentIds && $tplIdForUi) {
   $groupReportMap = load_report_instance_map_for_template($pdo, $studentIds, $tplIdForUi, $schoolYearUi, $periodLabel);
-  $groupProgress = build_child_group_progress($pdo, $childGroups, $studentIds, $groupReportMap);
+  $groupProgress = build_child_group_progress($pdo, $tplIdForUi, $childGroups, $studentIds, $groupReportMap);
 }
 
 $studentLiveProgress = ($tplIdForUi && $students)
