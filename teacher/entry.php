@@ -1057,7 +1057,7 @@ render_teacher_header($pageTitle);
 
   <?php if ($delegatedMode): ?>
     <div class="alert" style="margin-top:10px;"><strong><?=h(t('teacher.entry.delegation'))?></strong> <?=h($delegationNotice)?></div>
-    <?php if ($delegationShowOtherFieldsReadonly && !$completedDelegationView): ?>
+    <?php if ($delegationShowOtherFieldsReadonly): ?>
       <label class="toggle-switch" style="margin-top:8px;">
         <input type="checkbox" id="toggleDelegationOtherFields" checked>
         <span class="toggle-slider" aria-hidden="true"></span>
@@ -2586,6 +2586,10 @@ render_teacher_header($pageTitle);
       url.searchParams.set('student_id', String(sid));
       if (DELEGATED_MODE) {
         url.searchParams.set('delegated', '1');
+      }
+      if (COMPLETED_DELEGATION_VIEW) {
+        url.searchParams.set('read_only', '1');
+        url.searchParams.set('group_key', COMPLETED_DELEGATION_GROUP_KEY);
       }
       window.location.href = url.toString();
     });
@@ -4476,7 +4480,7 @@ render_teacher_header($pageTitle);
     if (!btnPdfEntry) return;
     const sid = Number(student?.id || 0);
     const cid = Number(state.class_id || 0);
-    const active = !COMPLETED_DELEGATION_VIEW && !!sid && !!cid;
+    const active = !!sid && !!cid;
     btnPdfEntry.disabled = !active;
     btnPdfEntry.dataset.studentId = active ? String(sid) : '';
   }
@@ -7022,14 +7026,15 @@ render_teacher_header($pageTitle);
         const uid = CURRENT_USER_ID;
         const targetKey = String(COMPLETED_DELEGATION_GROUP_KEY || '');
         state.groups = (state.groups || []).map(g => {
-          const fields = (g.fields || []).filter(f => {
+          const allFields = (g.fields || []).map(f => ({ ...f, can_edit: 0 }));
+          const fields = (DELEGATED_READONLY_VISIBLE && delegatedShowOtherFields) ? allFields : allFields.filter(f => {
             const effectiveDelegation = f?.delegation || g?.delegation || null;
             const delUids = Array.isArray(effectiveDelegation?.user_ids)
               ? effectiveDelegation.user_ids.map(x => Number(x)).filter(x => x > 0)
               : [];
             const delegationKey = String(effectiveDelegation?.group_key || f?.delegation_scope_key || g?.key || '');
             return delUids.includes(uid) && delegationKey === targetKey;
-          }).map(f => ({ ...f, can_edit: 0 }));
+          });
           return fields.length ? { ...g, fields, can_edit: 0 } : null;
         }).filter(Boolean);
       // In active delegated mode: show ONLY groups delegated to current user
@@ -7089,7 +7094,7 @@ render_teacher_header($pageTitle);
 
       // In delegated mode: class fields should not be visible/editable here
       // unless read-only visibility is enabled.
-      if (COMPLETED_DELEGATION_VIEW || (DELEGATED_MODE && (!DELEGATED_READONLY_VISIBLE || !delegatedShowOtherFields))) {
+      if (DELEGATED_MODE && (!DELEGATED_READONLY_VISIBLE || !delegatedShowOtherFields)) {
         state.class_fields = null;
       }
 

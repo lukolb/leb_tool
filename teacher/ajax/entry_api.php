@@ -2088,6 +2088,10 @@ try {
 
   $action = (string)($data['action'] ?? '');
   if ($action === '') throw new RuntimeException(t('teacher.entry_api.error.action_missing'));
+  $readOnlyDelegationRequest = ((int)($data['delegated'] ?? 0) === 1) && ((int)($data['read_only'] ?? 0) === 1);
+  if ($readOnlyDelegationRequest && !in_array($action, ['load', 'load_pdf', 'snippets_list'], true)) {
+    throw new RuntimeException('Diese fertiggemeldete Delegation ist schreibgeschützt.');
+  }
 
   if ($action === 'load') {
     $classId = (int)($data['class_id'] ?? 0);
@@ -2652,8 +2656,12 @@ try {
     $studentId = (int)($data['student_id'] ?? 0);
     if ($classId <= 0 || $studentId <= 0) throw new RuntimeException('class_id/student_id fehlt.');
     $delegatedView = ((int)($data['delegated'] ?? 0) === 1);
+    $completedDelegationGroupKey = trim((string)($data['group_key'] ?? ''));
+    $completedDelegationView = $delegatedView
+      && ((int)($data['read_only'] ?? 0) === 1)
+      && user_can_view_completed_delegation($pdo, $userId, $classId, $completedDelegationGroupKey);
 
-    if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId)) {
+    if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId) && !$completedDelegationView) {
       throw new RuntimeException('Keine Berechtigung.');
     }
 
@@ -2734,10 +2742,10 @@ try {
     $ri = find_or_create_report_instance_for_student($pdo, $templateId, $studentId, $schoolYear, $periodLabel, $userId);
     $reportId = (int)($ri['id'] ?? 0);
     $classReportInstanceId = find_or_create_class_report_instance($pdo, $templateId, $classId, $schoolYear, $periodLabel);
-    if ($reportId > 0 && (string)($ri['status'] ?? '') !== 'final') {
+    if (!$completedDelegationView && $reportId > 0 && (string)($ri['status'] ?? '') !== 'final') {
       apply_system_bindings($pdo, $reportId);
     }
-    if ($classReportInstanceId > 0) {
+    if (!$completedDelegationView && $classReportInstanceId > 0) {
       $stClassReportStatus = $pdo->prepare("SELECT status FROM report_instances WHERE id=? LIMIT 1");
       $stClassReportStatus->execute([$classReportInstanceId]);
       if ((string)($stClassReportStatus->fetchColumn() ?: '') !== 'final') {
@@ -2772,6 +2780,10 @@ try {
       $delegateOnly,
       $delegateShowOtherFieldsReadonly,
       $delegatedView,
+      $completedDelegationView,
+      $completedDelegationGroupKey,
+      $userId,
+      $delegations,
       $periodLabel,
       &$optCache,
       &$iconCache,
@@ -2826,7 +2838,7 @@ try {
       $type = (string)($f['field_type'] ?? '');
       $isMultiline = (int)($f['is_multiline'] ?? 0);
       $canEditField = false;
-      if ($canEditOverride && !$isSystemBound) {
+      if (!$completedDelegationView && $canEditOverride && !$isSystemBound) {
         $canEditField = can_user_edit_field_in_view(
           $pdo,
           $u,
@@ -2839,9 +2851,18 @@ try {
           $delegatedView
         );
       }
-      if ($delegateOnly && !$delegateShowOtherFieldsReadonly && !$isSystemBound && !$canEditField) {
+      if ($delegateOnly && !$completedDelegationView && !$delegateShowOtherFieldsReadonly && !$isSystemBound && !$canEditField) {
         return;
       }
+
+      $delegationMeta = delegation_from_map_for_meta($delegations, $meta);
+      $delegationUserIds = $delegationMeta && is_array($delegationMeta['user_ids'] ?? null)
+        ? array_map('intval', $delegationMeta['user_ids'])
+        : [];
+      $delegationGroupKey = trim((string)($delegationMeta['group_key'] ?? ''));
+      $completedDelegationScope = $completedDelegationView
+        && $delegationGroupKey === $completedDelegationGroupKey
+        && in_array($userId, $delegationUserIds, true);
 
       $isClassField = is_class_field($meta);
       $fid = (int)($f['id'] ?? 0);
@@ -2865,6 +2886,8 @@ try {
         'is_multiline' => $isMultiline,
         'options' => $optsTeacher,
         'can_edit' => $canEditField ? 1 : 0,
+        'delegation_scope_key' => app_group_scope_key_from_meta($meta),
+        'completed_delegation_scope' => $completedDelegationScope ? 1 : 0,
         'date_format' => date_format_pattern_from_meta($meta, $type),
         'page' => $page,
         'rect' => $rect,
@@ -2990,6 +3013,7 @@ try {
       'values_child_display' => $valuesChildDisplay,
       'values_delegate_other_display' => $valuesDelegateOtherDisplay,
       'delegated_view' => $delegateOnly ? 1 : 0,
+      'completed_delegation_view' => $completedDelegationView ? 1 : 0,
     ]);
   }
 

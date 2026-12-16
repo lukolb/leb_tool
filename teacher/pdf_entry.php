@@ -13,6 +13,10 @@ $userId = (int)($u['id'] ?? 0);
 $classId = (int)($_GET['class_id'] ?? 0);
 $studentId = (int)($_GET['student_id'] ?? 0);
 $delegatedMode = ((int)($_GET['delegated'] ?? 0) === 1);
+$completedDelegationGroupKey = trim((string)($_GET['group_key'] ?? ''));
+$completedDelegationView = $delegatedMode
+  && ((int)($_GET['read_only'] ?? 0) === 1)
+  && user_can_view_completed_delegation($pdo, $userId, $classId, $completedDelegationGroupKey);
 $cfg = app_config();
 $delegationCfg = $cfg['delegation'] ?? [];
 $delegationShowOtherFieldsReadonly = (bool)($delegationCfg['show_other_fields_readonly'] ?? false);
@@ -28,7 +32,7 @@ if ($classId <= 0 || $studentId <= 0) {
   exit;
 }
 
-if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId)) {
+if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId) && !$completedDelegationView) {
   http_response_code(403);
   echo h(t('teacher.entry.forbidden'));
   exit;
@@ -74,6 +78,20 @@ function pdf_entry_period_display(?string $raw): string {
 $pageTitle = t('teacher.entry.title');
 render_teacher_header($pageTitle);
 $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($student['last_name'] ?? ''));
+$backParams = ['class_id' => $classId];
+if ($delegatedMode) $backParams['delegated'] = 1;
+if ($completedDelegationView) {
+  $backParams['read_only'] = 1;
+  $backParams['group_key'] = $completedDelegationGroupKey;
+  $backParams['view'] = 'item';
+}
+$backToEntryUrl = url('teacher/entry.php?' . http_build_query($backParams));
+$pdfHeading = $completedDelegationView
+  ? t('teacher.pdf_entry.heading_completed_delegation', 'PDF-Formular ansehen')
+  : t('teacher.entry.heading_fill');
+$pdfHint = $completedDelegationView
+  ? t('teacher.pdf_entry.completed_delegation_notice', 'Fertiggemeldete Delegation: Alle PDF-Felder sind schreibgeschützt.')
+  : t('teacher.pdf_entry.autosave_hint');
 ?>
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css">
@@ -323,13 +341,13 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
   </div>
   <div class="card">
     <div class="row-actions" style="float: right;">
-      <a class="btn secondary" id="backToEntry" href="<?=h(url('teacher/entry.php?class_id=' . (int)$classId . ($delegatedMode ? '&delegated=1' : '')))?>"><?=h(t('teacher.pdf_entry.back_to_entry'))?></a>
+      <a class="btn secondary" id="backToEntry" href="<?=h($backToEntryUrl)?>"><?=h(t('teacher.pdf_entry.back_to_entry'))?></a>
     </div>
-    <h1 style="margin-bottom:4px;"><?=h(t('teacher.entry.heading_fill'))?></h1>
+    <h1 style="margin-bottom:4px;"><?=h($pdfHeading)?></h1>
     <div class="muted">
       <?=h($studentName)?> · <?=h((string)($student['school_year'] ?? ''))?> · <?=h(pdf_entry_period_display($student['period_label'] ?? 'Standard'))?> · <?=h(pdf_entry_class_display($student))?>
     </div>
-    <div class="muted" style="margin-top:6px;"><?=h(t('teacher.pdf_entry.autosave_hint'))?></div>
+    <div class="muted" style="margin-top:6px;"><?=h($pdfHint)?></div>
     <div style="margin-top:8px; display:flex; gap:12px; align-items:center; flex-wrap:wrap;">
       <label class="toggle-switch" title="<?=h(t('teacher.entry.show_student_values_hint'))?>">
         <input type="checkbox" id="toggleStudentValues" />
@@ -376,6 +394,8 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
   const classId = <?=json_encode($classId)?>;
   const studentId = <?=json_encode($studentId)?>;
   const DELEGATED_MODE = <?= $delegatedMode ? 'true' : 'false' ?>;
+  const COMPLETED_DELEGATION_VIEW = <?= $completedDelegationView ? 'true' : 'false' ?>;
+  const COMPLETED_DELEGATION_GROUP_KEY = <?=json_encode($completedDelegationGroupKey)?>;
   const DELEGATED_READONLY_VISIBLE = <?= $delegationShowOtherFieldsReadonly ? 'true' : 'false' ?>;
   const DELEGATION_OTHER_FIELDS_KEY = 'delegation_show_other_fields';
   const csrf = <?=json_encode(csrf_token())?>;
@@ -490,7 +510,7 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
 
   function applyDelegationFieldVisibility(){
     if (!state) return;
-    if (!DELEGATED_MODE || !DELEGATED_READONLY_VISIBLE) {
+    if (!DELEGATED_MODE) {
       state.fields = state.all_fields || state.fields || [];
       return;
     }
@@ -500,11 +520,14 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
       if (Number(field.system_bound || 0) === 1) return;
       if (String(field.scope || '') === 'class') return;
       if (Number(field.child_only || 0) === 1) return;
-      if (Number(field.can_edit || 0) !== 1) return;
+      const inOwnScope = COMPLETED_DELEGATION_VIEW
+        ? Number(field.completed_delegation_scope || 0) === 1
+        : Number(field.can_edit || 0) === 1;
+      if (!inOwnScope) return;
       const childFieldId = Number(field.child_field_id || 0);
       if (childFieldId > 0) allowedChildIds.add(childFieldId);
     });
-    if (delegatedShowOtherFields) {
+    if (DELEGATED_READONLY_VISIBLE && delegatedShowOtherFields) {
       state.fields = fields;
       return;
     }
@@ -514,7 +537,9 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
       if (Number(field.child_only || 0) === 1) {
         return allowedChildIds.has(Number(field.id || 0));
       }
-      return Number(field.can_edit || 0) === 1;
+      return COMPLETED_DELEGATION_VIEW
+        ? Number(field.completed_delegation_scope || 0) === 1
+        : Number(field.can_edit || 0) === 1;
     });
   }
 
@@ -572,7 +597,9 @@ $studentName = trim((string)($student['first_name'] ?? '') . ' ' . (string)($stu
   }
 
   async function api(action, payload, options = {}){
-    const delegated = DELEGATED_MODE ? { delegated: 1 } : {};
+    const delegated = DELEGATED_MODE
+      ? { delegated: 1, ...(COMPLETED_DELEGATION_VIEW ? { read_only: 1, group_key: COMPLETED_DELEGATION_GROUP_KEY } : {}) }
+      : {};
     const body = { action, csrf_token: csrf, ...delegated, ...payload };
     const res = await fetch(apiUrl, {
       method: 'POST',

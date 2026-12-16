@@ -16,6 +16,7 @@ foreach ([
   'api' => 'teacher/ajax/delegations_api.php',
   'entry_api' => 'teacher/ajax/entry_api.php',
   'entry' => 'teacher/entry.php',
+  'pdf_entry' => 'teacher/pdf_entry.php',
   'approval' => 'delegation_reopen_approve.php',
   'notifications' => 'shared/delegation_notifications.php',
   'handbook' => 'docs/leb_tool_benutzerhandbuch.tex',
@@ -49,8 +50,18 @@ delegation_reopen_assert(
     && str_contains($sources['entry'], 'read_only: 1')
     && str_contains($sources['entry'], 'can_edit: 0')
     && str_contains($sources['entry_api'], '!$completedDelegationView && can_user_edit_field_in_view')
+    && str_contains($sources['entry_api'], "['load', 'load_pdf', 'snippets_list']")
     && substr_count($sources['entry_api'], 'delegated_users_for_field_meta($pdo, $classId, $schoolYear, $periodLabel, $meta, true)') >= 2,
   'completed delegates must have a scope-bound read-only viewer without recovering write access'
+);
+
+delegation_reopen_assert(
+  str_contains($sources['entry'], "url.searchParams.set('read_only', '1')")
+    && str_contains($sources['pdf_entry'], 'COMPLETED_DELEGATION_VIEW')
+    && str_contains($sources['pdf_entry'], 'completed_delegation_scope')
+    && str_contains($sources['pdf_entry'], 'toggleDelegationOtherFields')
+    && str_contains($sources['entry_api'], "'completed_delegation_view' =>"),
+  'the completed read-only context and its other-fields toggle must also work in the PDF form view'
 );
 
 delegation_reopen_assert(
