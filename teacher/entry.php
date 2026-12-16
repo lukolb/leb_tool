@@ -34,6 +34,9 @@ $delegationNotice = $completedDelegationView
   : ($delegationShowOtherFieldsReadonly
     ? t('teacher.entry.delegation_notice_readonly')
     : t('teacher.entry.delegation_notice'));
+$delegatedHeading = $completedDelegationView
+  ? t('teacher.entry.heading_completed_delegation', 'Delegation ansehen')
+  : t('teacher.entry.heading_delegated');
 
 if (($u['role'] ?? '') === 'admin') {
   $st = $pdo->query("SELECT id, school_year, period_label, grade_level, label, name FROM classes WHERE is_active=1 ORDER BY school_year DESC, grade_level DESC, label ASC, name ASC");
@@ -73,7 +76,7 @@ if (($u['role'] ?? '') !== 'admin') {
                   <button class="btn" type="button" id="btnDelegationDoneTop"><?=h(t('teacher.entry.complete_delegation'))?></button>
                 <?php endif; ?>
             </div>
-          <h1><?=h($delegatedMode ? t('teacher.entry.heading_delegated') : t('teacher.entry.heading_fill'))?></h1>
+          <h1><?=h($delegatedMode ? $delegatedHeading : t('teacher.entry.heading_fill'))?></h1>
         </div>
       <div class="card">
         <h1 style="margin-top:0;"><?=h(t('teacher.entry.delegations_separate'))?></h1>
@@ -92,7 +95,7 @@ if (($u['role'] ?? '') !== 'admin') {
       render_teacher_header(t('teacher.entry.delegation_title'));
       ?>
       <div class="card">
-          <h1 style="margin-top:0;"><?=h($delegatedMode ? t('teacher.entry.heading_delegated') : t('teacher.entry.heading_fill'))?></h1>
+          <h1 style="margin-top:0;"><?=h($delegatedMode ? $delegatedHeading : t('teacher.entry.heading_fill'))?></h1>
         </div>
       <div class="card">
         <div class="alert danger"><strong><?=h(t('teacher.entry.no_class_selected'))?></strong></div>
@@ -1013,7 +1016,7 @@ render_teacher_header($pageTitle);
     <?php endif; ?>
   </div>
   <h1>
-    <?=h($meetingMode ? t('teacher.entry.meeting_heading') : ($childMode ? t('teacher.child_entry.heading') : ($delegatedMode ? t('teacher.entry.heading_delegated') : t('teacher.entry.heading_fill'))))?>
+    <?=h($meetingMode ? t('teacher.entry.meeting_heading') : ($childMode ? t('teacher.child_entry.heading') : ($delegatedMode ? $delegatedHeading : t('teacher.entry.heading_fill'))))?>
   </h1>
   <?php if ($meetingMode): ?>
     <div class="muted" style="margin-top:6px;"><?=h(t('teacher.entry.meeting_hint'))?></div>

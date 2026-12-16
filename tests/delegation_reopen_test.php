@@ -45,6 +45,7 @@ delegation_reopen_assert(
   str_contains($sources['bootstrap'], 'function user_can_view_completed_delegation')
     && str_contains($sources['bootstrap'], "d.status='done'")
     && str_contains($sources['entry'], 'COMPLETED_DELEGATION_VIEW')
+    && str_contains($sources['entry'], "t('teacher.entry.heading_completed_delegation'")
     && str_contains($sources['entry'], 'read_only: 1')
     && str_contains($sources['entry'], 'can_edit: 0')
     && str_contains($sources['entry_api'], '!$completedDelegationView && can_user_edit_field_in_view')
