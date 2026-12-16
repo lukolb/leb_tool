@@ -12,6 +12,7 @@ $userId = (int)($u['id'] ?? 0);
 
 $classId = (int)($_GET['class_id'] ?? 0);
 $studentId = max(0, (int)($_GET['student_id'] ?? 0));
+$completedDelegationGroupKey = trim((string)($_GET['group_key'] ?? ''));
 if ($classId <= 0) {
   http_response_code(400);
   echo "Bad Request";
@@ -19,6 +20,9 @@ if ($classId <= 0) {
 }
 
 if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $classId)) {
+  $completedDelegationView = ((int)($_GET['delegated'] ?? 0) === 1)
+    && ((int)($_GET['read_only'] ?? 0) === 1)
+    && user_can_view_completed_delegation($pdo, $userId, $classId, $completedDelegationGroupKey);
   $stGrant = $pdo->prepare(
     "SELECT c.school_year, c.period_label
      FROM classes c
@@ -35,7 +39,7 @@ if (($u['role'] ?? '') !== 'admin' && !user_can_access_class($pdo, $userId, $cla
     (string)($grantClass['school_year'] ?? ''),
     (string)($grantClass['period_label'] ?? 'H1')
   );
-  if (!$hasReportGrant) {
+  if (!$hasReportGrant && !$completedDelegationView) {
     http_response_code(403);
     echo "Forbidden";
     exit;

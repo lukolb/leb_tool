@@ -2990,13 +2990,20 @@ try {
     $valuesChildDisplay = $valuesChild ? apply_date_formatting($valuesChild, $fieldMapInput) : [];
     $valuesDelegateOtherDisplay = $valuesDelegateOther ? apply_date_formatting($valuesDelegateOther, $fieldMapInput) : [];
 
+    $templateFileParams = ['class_id' => $classId];
+    if ($completedDelegationView) {
+      $templateFileParams['delegated'] = 1;
+      $templateFileParams['read_only'] = 1;
+      $templateFileParams['group_key'] = $completedDelegationGroupKey;
+    }
+
     json_out([
       'ok' => true,
       'template' => [
         'id' => $templateId,
         'name' => (string)$tpl['name'],
         'version' => (int)$tpl['template_version'],
-        'pdf_url' => url('template_file.php?class_id=' . (int)$classId),
+        'pdf_url' => url('template_file.php?' . http_build_query($templateFileParams)),
       ],
       'student' => [
         'id' => (int)$stu['id'],

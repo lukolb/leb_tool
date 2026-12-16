@@ -17,6 +17,7 @@ foreach ([
   'entry_api' => 'teacher/ajax/entry_api.php',
   'entry' => 'teacher/entry.php',
   'pdf_entry' => 'teacher/pdf_entry.php',
+  'template_file' => 'template_file.php',
   'approval' => 'delegation_reopen_approve.php',
   'notifications' => 'shared/delegation_notifications.php',
   'handbook' => 'docs/leb_tool_benutzerhandbuch.tex',
@@ -60,7 +61,11 @@ delegation_reopen_assert(
     && str_contains($sources['pdf_entry'], 'COMPLETED_DELEGATION_VIEW')
     && str_contains($sources['pdf_entry'], 'completed_delegation_scope')
     && str_contains($sources['pdf_entry'], 'toggleDelegationOtherFields')
-    && str_contains($sources['entry_api'], "'completed_delegation_view' =>"),
+    && str_contains($sources['entry_api'], "'completed_delegation_view' =>")
+    && str_contains($sources['entry_api'], "\$templateFileParams['read_only'] = 1")
+    && str_contains($sources['entry_api'], "\$templateFileParams['group_key']")
+    && str_contains($sources['template_file'], 'user_can_view_completed_delegation')
+    && str_contains($sources['template_file'], "\$_GET['read_only']"),
   'the completed read-only context and its other-fields toggle must also work in the PDF form view'
 );
 
